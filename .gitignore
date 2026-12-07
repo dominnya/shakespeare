@@ -5,11 +5,9 @@ node_modules
 .cache
 .output
 .vercel
-.korob
 .env
+.env.*
+!.env.example
 dist
 .DS_Store
-.prettierignore
-.prettierrc.json
-biome.json
-.vercel
+tests/ui/screenshots

@@ -1,6 +1,0 @@
-{
-  "compilerOptions": {
-    "allowSyntheticDefaultImports": true,
-  },
-  "extends": ["../../.nuxt/tsconfig.server.json", "../../.nuxt/tsconfig.json"],
-}

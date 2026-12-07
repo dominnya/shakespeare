@@ -1,37 +1,91 @@
+import { fileURLToPath } from "node:url";
+
+// Stylus can't resolve Nuxt aliases inside `additionalData`, so the theme is
+// imported by absolute path. Forward slashes keep Windows paths from being
+// read as escape sequences.
+const themeDir = fileURLToPath(
+  new URL("./src/assets/styles/theme", import.meta.url),
+).replaceAll("\\", "/");
+
+const preset = process.env.NITRO_PRESET || "bun";
+
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
   srcDir: "src/",
-  pages: true,
+  serverDir: "src/server",
+  dir: {
+    shared: "src/shared",
+  },
+
+  modules: [
+    // Security headers, CSP, rate limiting & request size limits
+    "nuxt-security",
+  ],
 
   nitro: {
-    preset: "vercel",
+    // Override with NITRO_PRESET at build time (e.g. `vercel`, `node-server`)
+    preset,
+  },
+
+  // Production server entry resolving a trustworthy client IP for rate
+  // limiting (see the file). Dev keeps Nitro's own worker entry.
+  $production: {
+    nitro: {
+      entry:
+        preset === "bun"
+          ? fileURLToPath(new URL("./src/server/entry.bun.ts", import.meta.url))
+          : undefined,
+    },
   },
 
   typescript: {
     strict: true,
   },
 
-  modules: [
-    // Helmet & rate limiting
-    "nuxt-security",
-  ],
-
   security: {
     headers: {
-      xXSSProtection: "1",
-      contentSecurityPolicy: false,
+      // External avatars don't send CORP headers
+      crossOriginEmbedderPolicy: false,
+      contentSecurityPolicy: {
+        "img-src": ["'self'", "data:", "blob:", "https:"],
+        "media-src": ["'self'", "blob:"],
+        "frame-src": ["'self'"],
+        // Instances are commonly reached over plain HTTP on a LAN
+        "upgrade-insecure-requests": false,
+      },
     },
+    // Per IP, slows down slug enumeration & scraping. Generous enough for
+    // feeds full of media; auth endpoints have stricter Better Auth limits.
     rateLimiter: {
-      tokensPerInterval: 240,
-      interval: "hour",
+      tokensPerInterval: 600,
+      interval: 60_000,
+    },
+    requestSizeLimiter: {
+      maxRequestSizeInBytes: 2_000_000,
+      maxUploadFileRequestInBytes: 8_000_000,
     },
     corsHandler: false,
   },
 
   routeRules: {
+    "/_nuxt/**": {
+      security: { rateLimiter: false },
+    },
+    "/api/health": {
+      security: { rateLimiter: false },
+    },
+    "/api/auth/**": {
+      security: {
+        // Passwords may legitimately contain markup-like characters
+        xssValidator: false,
+        rateLimiter: false,
+      },
+    },
     "/api/files": {
       security: {
         xssValidator: false,
+        // Upload size is enforced against MAX_UPLOAD_SIZE in the handler
+        requestSizeLimiter: false,
       },
     },
   },
@@ -39,15 +93,22 @@ export default defineNuxtConfig({
   vite: {
     css: {
       preprocessorOptions: {
-        // Alias doesn't work and idk why ¯\_(ツ)_/¯
         stylus: {
-          additionalData: `@import "${__dirname}/src/assets/styles/theme/*.styl"`,
+          additionalData: `@import "${themeDir}/*.styl"\n`,
         },
       },
     },
   },
 
   app: {
+    head: {
+      htmlAttrs: { lang: "en" },
+      meta: [
+        { name: "theme-color", content: "#2A2A2A" },
+        { name: "color-scheme", content: "dark" },
+      ],
+      link: [{ rel: "icon", href: "/favicon.ico" }],
+    },
     pageTransition: {
       name: "page",
       mode: "out-in",
@@ -62,5 +123,9 @@ export default defineNuxtConfig({
     payloadExtraction: false,
   },
 
-  compatibilityDate: "2024-07-22",
+  devtools: {
+    enabled: false,
+  },
+
+  compatibilityDate: "2026-11-30",
 });
