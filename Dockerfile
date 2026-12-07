@@ -1,10 +1,11 @@
 # syntax=docker/dockerfile:1
 
-FROM oven/bun:1.4-alpine AS base
+# The build runs on the builder's own platform: the server output is plain
+# JavaScript, so multi-platform images need no emulation.
+FROM --platform=$BUILDPLATFORM oven/bun:1.4-alpine AS deps
 WORKDIR /app
 
 # Dependencies are cached until the manifest or lockfile change
-FROM base AS deps
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile --ignore-scripts
 
@@ -12,7 +13,8 @@ FROM deps AS build
 COPY . .
 RUN bun --bun nuxt build
 
-FROM base AS runtime
+FROM oven/bun:1.4-alpine AS runtime
+WORKDIR /app
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=3000
