@@ -64,13 +64,31 @@ async function backfillDimensions() {
     console.info(`[shakespeare] Recorded dimensions of ${updated} upload(s)`);
 }
 
+/** Drops uploads abandoned for a day, now and then every hour. */
+function cleanUpAbandonedUploads() {
+  const run = () =>
+    abortStaleUploads()
+      .then(count => {
+        if (count)
+          console.info(`[shakespeare] Dropped ${count} abandoned upload(s)`);
+      })
+      .catch(error =>
+        console.error("[shakespeare] Dropping abandoned uploads failed", error),
+      );
+  run();
+  setInterval(run, 60 * 60 * 1000).unref();
+}
+
 /** Applies pending migrations & creates the bucket when the server boots. */
 export default defineNitroPlugin(() => {
   const tasks = Promise.all([migrate(), prepareStorage()]).then(() => {});
   trackStartup(tasks);
   tasks
     // Not part of readiness: the app works without dimensions
-    .then(() => backfillDimensions())
+    .then(() => {
+      cleanUpAbandonedUploads();
+      return backfillDimensions();
+    })
     .catch(error => {
       console.error("[shakespeare] Startup failed", error);
     });

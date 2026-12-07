@@ -145,6 +145,13 @@ export const auth = betterAuth({
             .where("author_id", "=", user.id)
             .execute();
           await deleteObjects(uploads.map(upload => upload.key));
+
+          const unfinished = await db
+            .selectFrom("upload_session")
+            .selectAll()
+            .where("author_id", "=", user.id)
+            .execute();
+          for (const session of unfinished) await abortUpload(session);
         },
       },
     },

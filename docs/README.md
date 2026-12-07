@@ -208,7 +208,8 @@ All settings are environment variables (see [`.env.example`](../.env.example)).
 | `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | yes      | S3 credentials                                                          |
 | `S3_REGION`                                 | no       | Defaults to `us-east-1`                                                 |
 | `S3_VIRTUAL_HOSTED_STYLE`                   | no       | `true` for providers requiring virtual-hosted URLs                      |
-| `MAX_UPLOAD_SIZE`                           | no       | Bytes, default 100 MiB (Bun caps bodies at 128 MiB)                     |
+| `MAX_UPLOAD_SIZE`                           | no       | Bytes, default 20 GiB                                                   |
+| `UPLOAD_MEMORY_BUDGET`                      | no       | Bytes of upload data held in memory at once, default 256 MiB            |
 | `AUTO_MIGRATE`                              | no       | `false` to skip migrations on startup                                   |
 | `TRUSTED_PROXIES`                           | no       | Reverse proxies (IPs/CIDRs) allowed to set `X-Forwarded-For`, see below |
 | `BETTER_AUTH_TRUSTED_ORIGINS`               | no       | Extra origins allowed to sign in (comma-separated)                      |
@@ -258,17 +259,35 @@ with Caddy:
 ```caddy
 share.example.com {
   request_body {
-    max_size 128MB
+    max_size 21GB
   }
   reverse_proxy localhost:3000
 }
 ```
+
+With nginx, the equivalent is `client_max_body_size 21g;` plus
+`proxy_request_buffering off;`, so uploads stream through instead of being
+spooled to disk first.
 
 Set `TRUSTED_PROXIES` to the proxy's address (for a proxy container on the
 compose network, `172.16.0.0/12` covers Docker's default ranges). Rate limits
 are tracked per client IP: without this setting every request appears to come
 from the proxy, and forwarded headers from untrusted sources are ignored so
 clients can't spoof their address.
+
+### Large uploads
+
+Memory use doesn't grow with file size:
+
+- The browser uploads files in 16 MiB parts, four at a time, retrying failed
+  parts (`/api/uploads`). No request is larger than a part, so proxies with
+  their own body limits, like Cloudflare's 100 MB, don't get in the way.
+- ShareX and other clients send one `multipart/form-data` request
+  (`/api/files`), which is cut into parts as it streams in.
+- Each part goes straight into an S3 multipart upload. A budget
+  (`UPLOAD_MEMORY_BUDGET`, 256 MiB) caps how much upload data is held at
+  once; past it, uploads wait their turn instead of exhausting memory.
+- Uploads nobody finishes are dropped from storage after a day.
 
 To use managed services instead of the bundled ones, remove the `postgres` /
 `storage` services from `docker-compose.yml` and point the variables at them.

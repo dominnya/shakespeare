@@ -94,6 +94,27 @@ export interface Upload {
   width: number | null;
 }
 
+export interface UploadSession {
+  author_id: string;
+  created_at: Generated<Timestamp>;
+  embed: Json | null;
+  extension: Generated<string>;
+  filename: string;
+  id: string;
+  key: string;
+  mimetype: string;
+  original_name: string | null;
+  part_size: number;
+  size: number | null;
+  upload_id: string;
+}
+
+export interface UploadSessionPart {
+  etag: string;
+  number: number;
+  session_id: string;
+}
+
 export interface User {
   banExpires: Timestamp | null;
   banned: Generated<boolean | null>;
@@ -129,6 +150,8 @@ export interface DB {
   apikey: Apikey;
   session: Session;
   upload: Upload;
+  upload_session: UploadSession;
+  upload_session_part: UploadSessionPart;
   user: User;
   verification: Verification;
   view: View;

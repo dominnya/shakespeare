@@ -7,6 +7,7 @@
  *   docker compose up -d --build && BASE_URL=http://localhost:3000 bun run test:e2e
  */
 import { beforeAll, describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 
 import { baseURL, Client, slugOf, upload } from "./client";
 
@@ -275,6 +276,120 @@ describe("uploads", () => {
     expect(
       (await fetch(`${baseURL}/api/files?filename=${textSlug}`)).status,
     ).toBe(404);
+  });
+});
+
+describe("resumable & streamed uploads", () => {
+  const MiB = 1024 * 1024;
+  const bytes = (size: number) => new Uint8Array(randomBytes(size));
+  const sha256 = (data: ArrayBuffer | Uint8Array) =>
+    new Bun.CryptoHasher("sha256").update(data).digest("hex");
+  const raw = (url: string) =>
+    fetch(`${url}/raw`).then(response => response.arrayBuffer());
+
+  const start = (client: Client, file: { name: string; size: number }) =>
+    client.json("/api/uploads?length=6", "POST", { type: "", ...file });
+  const sendPart = (
+    client: Client,
+    id: string,
+    number: number,
+    data: Uint8Array,
+  ) =>
+    client.request(`/api/uploads/${id}/parts/${number}`, {
+      method: "PUT",
+      body: data,
+    });
+  const complete = (client: Client, id: string) =>
+    client.request(`/api/uploads/${id}/complete`, { method: "POST" });
+  const cancel = (client: Client, id: string) =>
+    client.request(`/api/uploads/${id}`, { method: "DELETE" });
+
+  test("browser uploads arrive in parts, in any order, retried at will", async () => {
+    const data = bytes(20 * MiB + 123);
+    const started = await start(admin, { name: "clip.bin", size: data.length });
+    expect(started.status).toBe(201);
+    const { id, partSize, parts } = await started.json();
+    expect([partSize, parts]).toEqual([16 * MiB, 2]);
+
+    const part = (number: number) =>
+      data.subarray((number - 1) * partSize, number * partSize);
+    expect((await sendPart(admin, id, 2, part(2))).status).toBe(204);
+    expect((await sendPart(admin, id, 1, part(1))).status).toBe(204);
+    // A retried part replaces the earlier one
+    expect((await sendPart(admin, id, 1, part(1))).status).toBe(204);
+
+    const completed = await complete(admin, id);
+    expect(completed.status).toBe(201);
+    const url = await completed.text();
+    expect(slugOf(url)).toHaveLength(6);
+    expect(sha256(await raw(url))).toBe(sha256(data));
+  });
+
+  test("uploads complete only with every part, and can be cancelled", async () => {
+    const data = bytes(17 * MiB);
+    const { id, partSize } = await start(admin, {
+      name: "partial.bin",
+      size: data.length,
+    }).then(r => r.json());
+    await sendPart(admin, id, 1, data.subarray(0, partSize));
+
+    const early = await complete(admin, id);
+    expect(early.status).toBe(400);
+    expect((await early.json()).message).toContain("Parts 2");
+
+    expect((await cancel(admin, id)).status).toBe(204);
+    expect((await complete(admin, id)).status).toBe(404);
+  });
+
+  test("parts outside the file or of the wrong length are refused", async () => {
+    const { id } = await start(admin, { name: "a.bin", size: 10 }).then(r =>
+      r.json(),
+    );
+    expect((await sendPart(admin, id, 2, bytes(10))).status).toBe(400);
+    expect((await sendPart(admin, id, 1, bytes(9))).status).toBe(400);
+    expect((await sendPart(admin, id, 1, bytes(10))).status).toBe(204);
+    await cancel(admin, id);
+  });
+
+  test("uploads belong to whoever started them", async () => {
+    const { id } = await start(admin, { name: "mine.bin", size: 10 }).then(r =>
+      r.json(),
+    );
+    expect((await sendPart(member, id, 1, bytes(10))).status).toBe(404);
+    expect((await cancel(member, id)).status).toBe(404);
+    const anonymous = await fetch(`${baseURL}/api/uploads/${id}/parts/1`, {
+      method: "PUT",
+      body: bytes(10),
+    });
+    expect(anonymous.status).toBe(401);
+    await cancel(admin, id);
+  });
+
+  test("files over the limit are refused before any part is sent", async () => {
+    const response = await start(admin, {
+      name: "huge.bin",
+      size: 21 * 1024 * MiB,
+    });
+    expect(response.status).toBe(413);
+  });
+
+  test("ShareX uploads stream into storage in parts", async () => {
+    const data = bytes(40 * MiB + 7);
+    const response = await upload(
+      null,
+      new File([data], "recording.bin", { type: "application/octet-stream" }),
+      { apiKey },
+    );
+    expect(response.status).toBe(201);
+    expect(sha256(await raw(await response.text()))).toBe(sha256(data));
+  });
+
+  test("bodies of other requests are capped", async () => {
+    const response = await fetch(`${baseURL}/api/setup`, {
+      method: "POST",
+      body: bytes(11 * MiB),
+    });
+    expect(response.status).toBe(413);
   });
 });
 

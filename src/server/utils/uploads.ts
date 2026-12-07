@@ -1,13 +1,10 @@
+import { randomUUID } from "node:crypto";
+
 import { db } from "../database";
 
+import type { UploadSession } from "../database/schema";
 import type { H3Event } from "h3";
-
-export function maxUploadSize(): number {
-  const configured = Number(process.env.MAX_UPLOAD_SIZE);
-  return Number.isFinite(configured) && configured > 0
-    ? configured
-    : 100 * 1024 * 1024;
-}
+import type { Selectable } from "kysely";
 
 /** Public origin used in links handed out to clients (e.g. ShareX). */
 export function publicOrigin(event: H3Event): string {
@@ -20,36 +17,59 @@ export function publicOrigin(event: H3Event): string {
   }).origin;
 }
 
-interface StoreUploadOptions {
-  file: File;
-  authorId: string;
+/** Link style & preview settings, from an upload request's query. */
+export interface UploadOptions {
   slugType: SlugType;
   slugLength: number;
-  /** Link preview settings sent by the uploader */
   embed: EmbedSettings | null;
 }
 
-/**
- * Stores the file and records it. The object is written first and removed
- * again if the database insert fails, so neither side is left dangling.
- *
- * @returns The slug the upload is reachable at.
+export function uploadOptions(query: Record<string, unknown>): UploadOptions {
+  const slugType: SlugType =
+    query.type === "numbers" || query.type === "pronounceable"
+      ? query.type
+      : "classic";
+  const length = Number.parseInt(String(query.length ?? 4), 10) || 4;
+  return {
+    slugType,
+    slugLength: Math.min(Math.max(length, SLUG_MIN_LENGTH), SLUG_MAX_LENGTH),
+    embed: embedFromParams(query),
+  };
+}
+
+export function tooLarge() {
+  return createError({
+    statusCode: 413,
+    statusMessage: "Payload Too Large",
+    message: `Files can be at most ${formatBytes(maxUploadSize())}.`,
+  });
+}
+
+/*
+ * Every upload is stored as an S3 multipart upload: a session reserves the
+ * link and collects parts, and finishing it assembles them and records the
+ * upload. Browsers send parts as separate requests; ShareX sends one
+ * request that's cut into parts as it streams in.
  */
-export async function storeUpload({
-  file,
-  authorId,
-  slugType,
-  slugLength,
-  embed,
-}: StoreUploadOptions): Promise<string> {
-  const originalName = file.name.slice(0, 255) || null;
-  const extension = getExtension(file.name);
-  const mimetype = sanitizeMimetype(file.type, file.name);
-  const dimensions = await getDimensions(file, mimetype);
+
+export type Session = Selectable<UploadSession>;
+
+interface StartOptions extends UploadOptions {
+  authorId: string;
+  name: string;
+  type: string;
+  /** Known up front for browser uploads; ShareX streams have no size yet */
+  size: number | null;
+  partSize: number;
+}
+
+/** Reserves a free slug and starts storing a file under it. */
+export async function startUpload(options: StartOptions): Promise<Session> {
+  const extension = getExtension(options.name);
+  const mimetype = sanitizeMimetype(options.type, options.name);
 
   for (let attempt = 0; attempt < 5; attempt++) {
-    const slug = randomSlug(slugType, slugLength);
-
+    const slug = randomSlug(options.slugType, options.slugLength);
     const taken = await db
       .selectFrom("upload")
       .select("id")
@@ -58,29 +78,28 @@ export async function storeUpload({
     if (taken) continue;
 
     const key = extension ? `${slug}.${extension}` : slug;
-    await putObject(key, file, mimetype);
-
+    const uploadId = await createMultipartUpload(key, mimetype);
     try {
-      await db
-        .insertInto("upload")
+      return await db
+        .insertInto("upload_session")
         .values({
+          id: randomUUID(),
+          author_id: options.authorId,
           filename: slug,
           key,
+          upload_id: uploadId,
+          original_name: options.name.slice(0, 255) || null,
           mimetype,
           extension,
-          size: file.size,
-          original_name: originalName,
-          type: getUploadType(mimetype),
-          author_id: authorId,
-          width: dimensions?.width ?? null,
-          height: dimensions?.height ?? null,
-          embed: embed ? JSON.stringify(embed) : null,
+          size: options.size,
+          part_size: options.partSize,
+          embed: options.embed ? JSON.stringify(options.embed) : null,
         })
-        .execute();
-      return slug;
+        .returningAll()
+        .executeTakeFirstOrThrow();
     } catch (error) {
-      await deleteObjects([key]);
-      // Lost a race for the slug, try another one
+      await abortMultipartUpload(key, uploadId).catch(() => {});
+      // Another upload reserved the slug meanwhile, try another one
       if ((error as { code?: string }).code === "23505") continue;
       throw error;
     }
@@ -92,6 +111,191 @@ export async function storeUpload({
     message:
       "Couldn't find a free file name, try again or use a longer slug length.",
   });
+}
+
+/** An unfinished upload of `authorId`, or a 404. */
+export async function findSession(
+  id: string | undefined,
+  authorId: string,
+): Promise<Session> {
+  const session = id
+    ? await db
+        .selectFrom("upload_session")
+        .selectAll()
+        .where("id", "=", id)
+        .where("author_id", "=", authorId)
+        .executeTakeFirst()
+    : undefined;
+  if (!session)
+    throw createError({
+      statusCode: 404,
+      message: "Upload not found, it may have expired.",
+    });
+  return session;
+}
+
+/** Stores part `number`; sending a part again replaces it. */
+export async function storePart(
+  session: Session,
+  number: number,
+  data: Uint8Array<ArrayBuffer>,
+): Promise<void> {
+  const etag = await uploadPart(session.key, session.upload_id, number, data);
+  await db
+    .insertInto("upload_session_part")
+    .values({ session_id: session.id, number, etag })
+    .onConflict(oc =>
+      oc.columns(["session_id", "number"]).doUpdateSet({ etag }),
+    )
+    .execute();
+}
+
+/** Part numbers of a session that haven't arrived yet. */
+export async function missingParts(session: Session): Promise<number[]> {
+  const size = session.size ?? 0;
+  const stored = new Set(
+    (
+      await db
+        .selectFrom("upload_session_part")
+        .select("number")
+        .where("session_id", "=", session.id)
+        .execute()
+    ).map(part => part.number),
+  );
+  return Array.from(
+    { length: partCount(size, session.part_size) },
+    (_, index) => index + 1,
+  ).filter(number => !stored.has(number));
+}
+
+/**
+ * Assembles the parts and records the upload, which ends the session.
+ * Dimensions are read from the stored object's headers, not from memory.
+ *
+ * @returns The slug the upload is reachable at.
+ */
+export async function finishUpload(
+  session: Session,
+  size: number,
+): Promise<string> {
+  const parts = await db
+    .selectFrom("upload_session_part")
+    .select(["number", "etag"])
+    .where("session_id", "=", session.id)
+    .orderBy("number")
+    .execute();
+  await completeMultipartUpload(session.key, session.upload_id, parts);
+
+  const object = getStorage().file(session.key);
+  const dimensions = await getDimensions(
+    { size, slice: (start, end) => object.slice(start, end) },
+    session.mimetype,
+  );
+
+  try {
+    await db.transaction().execute(async trx => {
+      await trx
+        .insertInto("upload")
+        .values({
+          filename: session.filename,
+          key: session.key,
+          mimetype: session.mimetype,
+          extension: session.extension,
+          size,
+          original_name: session.original_name,
+          type: getUploadType(session.mimetype),
+          author_id: session.author_id,
+          width: dimensions?.width ?? null,
+          height: dimensions?.height ?? null,
+          embed: session.embed ? JSON.stringify(session.embed) : null,
+        })
+        .execute();
+      await trx
+        .deleteFrom("upload_session")
+        .where("id", "=", session.id)
+        .execute();
+    });
+  } catch (error) {
+    await deleteObjects([session.key]);
+    throw error;
+  }
+  return session.filename;
+}
+
+/** Drops an unfinished upload and whatever parts it stored. */
+export async function abortUpload(session: Session): Promise<void> {
+  await abortMultipartUpload(session.key, session.upload_id).catch(error =>
+    console.error(`Failed to abort upload "${session.key}"`, error),
+  );
+  await db.deleteFrom("upload_session").where("id", "=", session.id).execute();
+}
+
+/** Drops uploads nobody finished within a day, so their parts free space. */
+export async function abortStaleUploads(): Promise<number> {
+  const stale = await db
+    .selectFrom("upload_session")
+    .selectAll()
+    .where("created_at", "<", new Date(Date.now() - 24 * 60 * 60 * 1000))
+    .execute();
+  for (const session of stale) await abortUpload(session);
+  return stale.length;
+}
+
+/**
+ * Cuts a stream into parts as it arrives. Only the part being filled is in
+ * memory, reserved from the upload memory budget, so waiting for room slows
+ * the sender down instead of piling data up.
+ *
+ * @returns The number of bytes stored.
+ */
+export async function streamToParts(
+  session: Session,
+  stream: AsyncIterable<Uint8Array>,
+  limit: number,
+): Promise<number> {
+  const partSize = session.part_size;
+  let part: {
+    data: Uint8Array<ArrayBuffer>;
+    filled: number;
+    release: () => void;
+  } | null = null;
+  let number = 0;
+  let total = 0;
+
+  const flush = async () => {
+    if (!part) return;
+    const { data, filled, release } = part;
+    part = null;
+    try {
+      await storePart(session, ++number, data.subarray(0, filled));
+    } finally {
+      release();
+    }
+  };
+
+  try {
+    for await (const chunk of fromClient(stream)) {
+      total += chunk.length;
+      if (total > limit) throw tooLarge();
+
+      for (let offset = 0; offset < chunk.length;) {
+        part ??= {
+          data: new Uint8Array(partSize),
+          filled: 0,
+          release: await uploadMemory.reserve(partSize),
+        };
+        const take = Math.min(partSize - part.filled, chunk.length - offset);
+        part.data.set(chunk.subarray(offset, offset + take), part.filled);
+        part.filled += take;
+        offset += take;
+        if (part.filled === partSize) await flush();
+      }
+    }
+    await flush();
+  } finally {
+    part?.release();
+  }
+  return total;
 }
 
 /** Upload columns plus author & view count, shaped by {@link toUploadItem}. */

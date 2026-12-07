@@ -88,6 +88,15 @@ export default defineNuxtConfig({
         requestSizeLimiter: false,
       },
     },
+    "/api/uploads/**": {
+      security: {
+        // Parts are raw file bytes, streamed past these checks
+        xssValidator: false,
+        requestSizeLimiter: false,
+        // A 20 GB upload is over a thousand part requests
+        rateLimiter: false,
+      },
+    },
   },
 
   vite: {

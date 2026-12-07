@@ -22,8 +22,8 @@ const envTemplate = `# Shakespeare settings. Apply changes with: shakespeare res
 BETTER_AUTH_URL=
 # Port Shakespeare listens on
 PORT=3000
-# Largest allowed upload in bytes (request bodies are capped at 128 MiB)
-MAX_UPLOAD_SIZE=104857600
+# Largest allowed upload in bytes (20 GiB)
+MAX_UPLOAD_SIZE=21474836480
 # Reverse proxies allowed to report the client address (IPs or CIDRs, comma-separated)
 TRUSTED_PROXIES=
 

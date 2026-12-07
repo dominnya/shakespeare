@@ -3,6 +3,9 @@
  *
  * ShareX-compatible: authenticate with an API key in the `Authorization`
  * header (or the browser session), send the file as `multipart/form-data`.
+ * The file streams into storage as it arrives, so its size is bounded by
+ * MAX_UPLOAD_SIZE, not by memory. Browsers use the resumable
+ * `/api/uploads` endpoints instead.
  *
  * Query parameters:
  * - `type` — slug style: `classic` (default), `numbers` or `pronounceable`
@@ -13,71 +16,53 @@
  */
 export default defineEventHandler(async event => {
   const authorId = await requireUploader(event);
-  const query = getQuery(event);
 
-  const slugType: SlugType =
-    query.type === "numbers" || query.type === "pronounceable"
-      ? query.type
-      : "classic";
-  const slugLength = Math.min(
-    Math.max(
-      Number.parseInt(String(query.length ?? 4), 10) || 4,
-      SLUG_MIN_LENGTH,
-    ),
-    SLUG_MAX_LENGTH,
-  );
-
-  if (!getRequestHeader(event, "content-type")?.includes("multipart/form-data"))
+  const contentType = getRequestHeader(event, "content-type") ?? "";
+  if (!contentType.includes("multipart/form-data"))
     throw createError({
       statusCode: 400,
       statusMessage: "Bad Request",
       message: "Send the file as multipart/form-data.",
     });
 
+  // Refuse what's declared too large before reading any of it
   const limit = maxUploadSize();
-  const tooLarge = createError({
-    statusCode: 413,
-    statusMessage: "Payload Too Large",
-    message: `Files can be at most ${formatBytes(limit)}.`,
-  });
+  const declared = Number(getRequestHeader(event, "content-length")) || 0;
+  if (declared > limit + MULTIPART_OVERHEAD) throw tooLarge();
 
-  // Reject early instead of buffering an oversized body. The allowance
-  // covers multipart boundaries & headers.
-  const contentLength = Number(getRequestHeader(event, "content-length"));
-  if (contentLength > limit + 64 * 1024) throw tooLarge;
-
-  const form = await readFormData(event).catch(() => {
-    throw createError({
-      statusCode: 400,
-      statusMessage: "Bad Request",
-      message: "Malformed form data.",
-    });
-  });
-
-  // ShareX lets users pick the field name, so take the first file
-  // (h3 types form values as strings, Bun yields File instances)
-  const file = ([...form.values()] as unknown[]).find(
-    (value): value is File => value instanceof File,
-  );
-
-  if (!file || file.size === 0)
+  const file = await firstFile(requestBody(event), contentType, limit);
+  if (!file)
     throw createError({
       statusCode: 400,
       statusMessage: "Bad Request",
       message: "No file found in the form data.",
     });
 
-  if (file.size > limit) throw tooLarge;
-
-  const slug = await storeUpload({
-    file,
+  const session = await startUpload({
+    ...uploadOptions(getQuery(event)),
     authorId,
-    slugType,
-    slugLength,
-    embed: embedFromParams(query),
+    name: file.name,
+    type: file.type,
+    size: null,
+    partSize: partSizeFor(declared || limit),
   });
 
-  setResponseStatus(event, 201);
-  setResponseHeader(event, "content-type", "text/plain; charset=utf-8");
-  return `${publicOrigin(event)}/${slug}`;
+  try {
+    const size = await streamToParts(session, file.stream, limit);
+    if (size === 0)
+      throw createError({
+        statusCode: 400,
+        statusMessage: "Bad Request",
+        message: "The file is empty.",
+      });
+
+    const slug = await finishUpload(session, size);
+    setResponseStatus(event, 201);
+    setResponseHeader(event, "content-type", "text/plain; charset=utf-8");
+    return `${publicOrigin(event)}/${slug}`;
+  } catch (error) {
+    file.discard();
+    await abortUpload(session);
+    throw error;
+  }
 });

@@ -61,7 +61,7 @@ services:
       S3_BUCKET_NAME: ${S3_BUCKET_NAME:-shakespeare}
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set BETTER_AUTH_SECRET in .env (openssl rand -base64 32)}
       BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:3000}
-      MAX_UPLOAD_SIZE: ${MAX_UPLOAD_SIZE:-104857600}
+      MAX_UPLOAD_SIZE: ${MAX_UPLOAD_SIZE:-21474836480}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
     ports:
       - ${PORT:-3000}:3000
