@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+
 import { getDimensions } from "../../src/server/utils/dimensions";
 
 function bytes(...parts: (number[] | string | Uint8Array)[]): Uint8Array {

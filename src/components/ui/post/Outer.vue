@@ -5,6 +5,7 @@ import {
   PhLinkSimple,
   PhTrash,
 } from "@phosphor-icons/vue/compact";
+
 import type { MenuItem } from "~/composables/dropdown";
 
 const { upload } = defineProps<{

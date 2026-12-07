@@ -1,5 +1,6 @@
 <script lang="ts" setup generic="T extends string | number">
 import { PhCaretDown, PhCheck } from "@phosphor-icons/vue/compact";
+
 import type { SelectOption } from "~/composables/dropdown";
 
 const {

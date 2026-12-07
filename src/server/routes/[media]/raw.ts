@@ -1,5 +1,6 @@
-import type { H3Event } from "h3";
 import { db } from "../../database";
+
+import type { H3Event } from "h3";
 
 /** Types browsers may render inline; everything else is downloaded. */
 const INLINE_TYPES =

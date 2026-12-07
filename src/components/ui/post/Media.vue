@@ -13,8 +13,9 @@ import {
   PhFileZip,
   PhPlayCircle,
 } from "@phosphor-icons/vue/compact";
-import type { Component } from "vue";
+
 import type { FileCategory } from "#shared/utils/media";
+import type { Component } from "vue";
 
 const {
   src,

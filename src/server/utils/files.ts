@@ -1,5 +1,6 @@
-import type { UploadType } from "../../shared/types/api";
 import { getMediaKind } from "../../shared/utils/media";
+
+import type { UploadType } from "../../shared/types/api";
 
 export type SlugType = "classic" | "numbers" | "pronounceable";
 

@@ -40,6 +40,7 @@
     "@types/pg": "^8.23.1",
     "eslint": "^10.16.0",
     "eslint-config-prettier": "^10.1.9",
+    "eslint-plugin-import-x": "^4.19.0",
     "eslint-plugin-vue": "^10.13.0",
     "globals": "^17.15.0",
     "kysely-codegen": "^0.20.0",

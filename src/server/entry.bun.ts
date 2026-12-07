@@ -10,6 +10,7 @@
  */
 import "#nitro-internal-pollyfills";
 import { useNitroApp } from "nitropack/runtime";
+
 import { resolveClientIP, trustedProxies } from "./utils/client-ip";
 
 const nitroApp = useNitroApp();

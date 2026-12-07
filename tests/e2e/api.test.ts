@@ -7,6 +7,7 @@
  *   docker compose up -d --build && BASE_URL=http://localhost:3000 bun run test:e2e
  */
 import { beforeAll, describe, expect, test } from "bun:test";
+
 import { baseURL, Client, slugOf, upload } from "./client";
 
 const adminUsername = process.env.E2E_ADMIN_USERNAME ?? "admin";

@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import { PhCopy, PhDownloadSimple, PhTrash } from "@phosphor-icons/vue/compact";
+
 import type { SelectOption } from "~/composables/dropdown";
 import type { SlugType } from "~/composables/uploader";
 

@@ -8,6 +8,7 @@
  */
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
+
 import { chromium, type Page } from "playwright-core";
 
 const baseURL = process.env.BASE_URL ?? "http://localhost:3000";

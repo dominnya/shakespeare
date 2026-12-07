@@ -1,6 +1,8 @@
-import type { Kysely } from "kysely";
 import { type MigrationResultSet, Migrator } from "kysely/migration";
+
 import { migrations } from "./migrations";
+
+import type { Kysely } from "kysely";
 
 // Migrations are imported statically (instead of read from disk) so they are
 // bundled into the production server and can run on startup.

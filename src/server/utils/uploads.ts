@@ -1,5 +1,6 @@
-import type { H3Event } from "h3";
 import { db } from "../database";
+
+import type { H3Event } from "h3";
 
 export function maxUploadSize(): number {
   const configured = Number(process.env.MAX_UPLOAD_SIZE);

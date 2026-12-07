@@ -1,10 +1,13 @@
 import { timingSafeEqual } from "node:crypto";
+
 import { apiKey } from "@better-auth/api-key";
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { admin, username } from "better-auth/plugins";
-import type { H3Event } from "h3";
+
 import { db } from "../database";
+
+import type { H3Event } from "h3";
 
 /**
  * Accounts migrated from the pre-Better Auth schema carry unsalted SHA-256

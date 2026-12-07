@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import { PhFunnel } from "@phosphor-icons/vue/compact";
+
 import type { MediaKind } from "#shared/types/api";
 
 const query = defineModel<string>("query", { default: "" });
