@@ -5,18 +5,22 @@ const { title, withoutCloseButton } = defineProps<{
   title?: string;
   withoutCloseButton?: boolean;
 }>();
+
+defineEmits<(event: "close") => void>();
 </script>
 <template>
-  <div class="box">
+  <div class="box" role="dialog" :aria-label="title">
     <div v-if="title || !withoutCloseButton" class="header">
       <span class="title">{{ title ?? "" }}</span>
-      <PhX
+      <button
         v-if="!withoutCloseButton"
-        :size="18"
+        type="button"
         class="close"
+        aria-label="Close"
         @click="$emit('close')"
-      />
-      <div v-else />
+      >
+        <PhX :size="18" />
+      </button>
     </div>
     <div class="content">
       <slot />
@@ -28,7 +32,7 @@ const { title, withoutCloseButton } = defineProps<{
   display flex
   flex-direction column
   max-width 400px
-  width 100%
+  width calc(100% - 32px)
   margin 0 ss-md-16
 
   border-radius rs-lg-10
@@ -50,15 +54,21 @@ const { title, withoutCloseButton } = defineProps<{
     color cs-primary
 
   .close
+    display flex
+    padding 0
+    background none
+    border none
     transition color .3s ease
     cursor pointer
     color cs-dimmed
 
-    &:hover
+    &:hover, &:focus-visible
       transition color .3s ease
       color cs-primary
 
 .content
   padding ss-sm-10
   font-size fs-md-15
+  color cs-secondary
+  overflow-wrap anywhere
 </style>

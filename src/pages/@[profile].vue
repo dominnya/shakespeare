@@ -1,110 +1,104 @@
 <script lang="ts" setup>
-const state = useUser();
+definePageMeta({
+  // A fresh instance per profile instead of reusing stale data
+  key: route => route.fullPath,
+});
+
 const route = useRoute();
+const { user: viewer, isAdmin } = useSession();
 
-let notFound: boolean = false;
-const user = {
-  avatarUrl: state.value.avatar_url,
-  nickname: state.value.nickname,
-  username: state.value.username as string,
-  isProfile: true,
-};
+const username = computed(() => String(route.params.profile).toLowerCase());
+const isOwnProfile = computed(() => viewer.value?.username === username.value);
 
-if (state.value.username !== route.fullPath.split("@")[1]) {
-  user.isProfile = false;
-  const cookie = useCookie("api_key");
+const { data: profile, error } = await useFetch<PublicUser>("/api/user", {
+  query: { username },
+});
 
-  if (!cookie.value) {
-    await navigateTo("/login");
-  }
+// Statistics & uploads are private to their owner and administrators
+const canSeeUploads = computed(() => isOwnProfile.value || isAdmin.value);
 
-  const { data } = await useFetch("/api/user", {
-    params: {
-      username: route.fullPath.split("@")[1],
-    },
-    headers: {
-      Authorization: cookie.value as string,
-    },
-  });
-
-  if (data.value) {
-    user.avatarUrl = data.value.avatar_url;
-    user.nickname = data.value.nickname;
-    user.username = data.value.username;
-  } else {
-    notFound = true;
-  }
+/**
+ * Expected height / width of a grid item before it's measured, so the
+ * server-rendered layout is already balanced.
+ */
+function estimateHeight(post: UploadItem): number {
+  const kind = getMediaKind(post.mimetype);
+  if ((kind === "image" || kind === "video") && post.width && post.height)
+    return 1 / previewAspect(post.width, post.height);
+  if (kind === "image") return 0.75;
+  if (kind === "video") return 0.5625;
+  if (kind === "text") return 0.7;
+  if (kind === "audio") return 0.2;
+  return 0.28;
 }
 
 useHead({
-  title: user.nickname || user.username || "No user found!",
-});
-
-onMounted(() => {
-  // When visiting profile scroll to top
-  const layout = document.getElementById("__nuxt");
-  layout?.scrollTo(0, 0);
+  title: () =>
+    profile.value?.name || profile.value?.username || "No user found",
 });
 </script>
 <template>
-  <div v-if="!notFound">
+  <div v-if="profile">
     <UiProfileHeader
-      :avatar-url="user.avatarUrl"
-      :nickname="user.nickname"
-      :username="user.username"
-      :with-edit-button="user.isProfile"
+      :avatar-url="profile.image"
+      :nickname="profile.name"
+      :username="profile.username"
+      :with-edit-button="isOwnProfile"
+      :admin="profile.role === 'admin'"
     />
-    <UiProfileChart :username="user.username" />
-    <UiUploads :username="user.username">
-      <template v-slot:posts="{ posts }">
-        <div class="compact-user-posts">
-          <div class="column">
-            <template v-for="(post, index) in posts" :key="index">
+    <template v-if="canSeeUploads">
+      <UiProfileChart :username="profile.username" />
+      <UiUploads :username="profile.username" :quantity="20">
+        <template #posts="{ posts }">
+          <UiMasonry
+            v-if="posts.length"
+            class="compact-user-posts"
+            :items="posts"
+            :item-key="post => post.id"
+            :estimate="estimateHeight"
+          >
+            <template #default="{ item: post }">
               <NuxtLink
-                v-if="index % 2 === 0"
                 :to="'/' + post.filename"
                 class="link"
+                :aria-label="post.originalName ?? post.filename"
               >
-                <UiPostMedia :src="'/' + post.filename + '/raw'" />
+                <UiPostMedia
+                  :src="'/' + post.filename + '/raw'"
+                  :mimetype="post.mimetype"
+                  :extension="post.extension"
+                  :name="post.originalName ?? publicFileName(post.filename, post.extension)"
+                  :size="post.size"
+                  :width="post.width"
+                  :height="post.height"
+                  preview
+                />
               </NuxtLink>
             </template>
-          </div>
-          <div class="column">
-            <template v-for="(post, index) in posts" :key="index">
-              <NuxtLink
-                v-if="index % 2 === 1"
-                :to="'/' + post.filename"
-                class="link"
-              >
-                <UiPostMedia :src="'/' + post.filename + '/raw'" />
-              </NuxtLink>
-            </template>
-          </div>
-        </div>
-      </template>
-      <template v-slot:no-posts><span></span></template>
-    </UiUploads>
+          </UiMasonry>
+        </template>
+        <template #no-posts>
+          <span class="empty">No uploads yet.</span>
+        </template>
+        <template #no-posts-left><span /></template>
+      </UiUploads>
+    </template>
+    <p v-else class="empty">Uploads are only visible to their owner.</p>
   </div>
   <div v-else>
-    <UiProfileHeader username="No user found!" :with-edit-button="false" />
+    <UiProfileHeader
+      :username="error?.statusCode === 404 ? 'No user found!' : 'Something went wrong'"
+      :with-edit-button="false"
+    />
   </div>
 </template>
-<style lang="stylus">
+<style lang="stylus" scoped>
 .compact-user-posts
-  margin-top ss-xl-25
-  display grid
-  grid-template-columns 1fr 1fr
   padding ss-sm-10
-  gap ss-sm-10
-
-  .column
-    display flex
-    flex-direction column
-    gap ss-sm-10
-    border-bottom none
 
   .link
-    font-size 0
+    display block
+    text-decoration none
     transition opacity .3s ease
 
     &:hover
@@ -114,4 +108,11 @@ onMounted(() => {
     &:active
       transition opacity .3s ease
       opacity 0.5
+
+.empty
+  display block
+  margin 0
+  padding ss-xxl-48 ss-xl-25
+  text-align center
+  color cs-dimmed
 </style>

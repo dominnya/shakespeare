@@ -1,7 +1,15 @@
+<script lang="ts" setup>
+useHead({
+  titleTemplate: title => (title ? `${title} · Shakespeare` : "Shakespeare"),
+});
+</script>
 <template>
+  <NuxtRouteAnnouncer />
+  <NuxtLoadingIndicator color="#C9C9C9" :height="2" />
   <NuxtLayout>
     <NuxtPage />
   </NuxtLayout>
+  <UiToaster />
 </template>
 <style lang="stylus">
 // Import Manrope manually because @import fails to access src
@@ -20,32 +28,32 @@
   box-sizing border-box
   -webkit-tap-highlight-color transparent
 
+// The document scrolls (not a nested container) so the router restores
+// scroll positions and mobile browser chrome behaves
 html
-  overflow-y hidden
-  height 100vh
+  background-color cs-background
+  color-scheme dark
+
+  scrollbar-width thin
+  scrollbar-color cs-outline cs-background
+  scrollbar-gutter stable
+
+  &::-webkit-scrollbar
+    width 8px
+
+  &::-webkit-scrollbar-thumb
+    background-color cs-outline
+
+  &::-webkit-scrollbar-track
+    background-color cs-background
 
   body
     margin 0
     background-color cs-background
-    height 100%
 
-    #__nuxt
-      height 100%
-
-      overflow-y scroll
-      scroll-behavior smooth
-
-      scrollbar-width thin
-      scrollbar-color cs-outline cs-background
-
-      &::-webkit-scrollbar
-        width 8px
-
-      &::-webkit-scrollbar-thumb
-        background-color cs-outline
-
-      &::-webkit-scrollbar-track
-        background-color cs-background
+::selection
+  background-color cs-outline
+  color cs-primary
 
 // Nuxt layout transitions
 .layout-enter-active,

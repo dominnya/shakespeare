@@ -1,4 +1,6 @@
 <script lang="ts" setup>
+defineOptions({ inheritAttrs: false });
+
 const { label, note } = defineProps<{
   label: string;
   note?: string;
@@ -6,8 +8,8 @@ const { label, note } = defineProps<{
 </script>
 <template>
   <div class="label">
-    <label>{{ label }}</label>
-    <span v-if="note" class="note">·</span>
+    <label v-bind="$attrs">{{ label }}</label>
+    <span v-if="note" class="note" aria-hidden="true">·</span>
     <span v-if="note" class="note">{{ note }}</span>
   </div>
 </template>

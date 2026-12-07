@@ -2,12 +2,14 @@
 import {
   CategoryScale,
   Chart as ChartJS,
-  LineElement,
+  type ChartOptions,
   LinearScale,
+  LineElement,
   PointElement,
   Tooltip,
 } from "chart.js";
 import { Line } from "vue-chartjs";
+
 ChartJS.register(
   Tooltip,
   LineElement,
@@ -20,125 +22,144 @@ const { username } = defineProps<{
   username: string;
 }>();
 
-const weekDays: string[] = [
-  "Mon",
-  "Tue",
-  "Wed",
-  "Thu",
-  "Fri",
-  "Sat",
-  "Sun",
-];
+const weekDays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-const date = new Date();
-date.setUTCHours(0, 0, 0, 0);
-
-// I hate it when week starts with sunday
-const getISODay = (date: Date) => (date.getUTCDay() + 6) % 7;
-
-const first = date.setUTCDate(date.getUTCDate() - getISODay(date));
-const gte = new Date(first);
-const lt = new Date(
-  date.setUTCDate(new Date(first).getUTCDate() + 7),
-);
-
-const cookie = useCookie("api_key");
-
-if (!cookie.value) {
-  await navigateTo("/login");
+/** Local calendar date as `YYYY-MM-DD`. */
+function toDateKey(date: Date): string {
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
 }
 
-const { data, error } = await useFetch("/api/views", {
-  params: {
-    gte: gte.toUTCString(),
-    lt: lt.toUTCString(),
+// The current week in the viewer's time zone, starting on Monday
+const monday = new Date();
+monday.setHours(0, 0, 0, 0);
+monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+
+const days = Array.from({ length: 7 }, (_, index) => {
+  const day = new Date(monday);
+  day.setDate(monday.getDate() + index);
+  return day;
+});
+const nextMonday = new Date(monday);
+nextMonday.setDate(monday.getDate() + 7);
+
+// Time zones differ between server and browser, so this runs client-side
+const { data, status } = useFetch<ViewsResponse>("/api/views", {
+  query: computed(() => ({
     username,
-  },
+    from: monday.toISOString(),
+    to: nextMonday.toISOString(),
+    tz: import.meta.client
+      ? Intl.DateTimeFormat().resolvedOptions().timeZone
+      : "UTC",
+  })),
+  server: false,
 });
 
-if (error.value) {
-  throw createError({
-    statusCode: error.value.statusCode,
-    statusMessage: error.value.statusMessage,
-    message: error.value.message,
-  });
-}
+const counts = computed(() => {
+  const byDate = new Map(data.value?.days.map(day => [day.date, day.views]));
+  return days.map(day => byDate.get(toDateKey(day)) ?? 0);
+});
 
-// This one starts with sunday and ends with saturday but we will shift it
-const weekData: number[] = [0, 0, 0, 0, 0, 0, 0];
+const chartData = computed(() => ({
+  labels: weekDays,
+  datasets: [
+    {
+      label: "Views",
+      data: counts.value,
+      borderColor: "#C9C9C9",
+      pointRadius: 0,
+      pointHoverRadius: 4,
+      pointHoverBackgroundColor: "#FFFFFF",
+      tension: 0.3,
+    },
+  ],
+}));
 
-for (const upload of data?.value ?? []) {
-  weekData[new Date(upload.created_at).getDay()] += 1;
-}
-
-const sunday = weekData.shift();
+const options: ChartOptions<"line"> = {
+  responsive: true,
+  maintainAspectRatio: false,
+  layout: { autoPadding: false },
+  interaction: { mode: "index", intersect: false },
+  plugins: {
+    tooltip: {
+      backgroundColor: "#151515",
+      titleColor: "#FFFFFF",
+      bodyColor: "#C9C9C9",
+      displayColors: false,
+      padding: 10,
+    },
+  },
+  scales: {
+    x: {
+      // Ticks add a useless gap, the labels are rendered below instead
+      ticks: { display: false },
+      grid: {
+        color: context =>
+          context.index === 0 || context.index === weekDays.length - 1
+            ? "transparent"
+            : "#383838",
+        drawTicks: false,
+      },
+      border: { display: false },
+    },
+    y: {
+      beginAtZero: true,
+      suggestedMax: 4,
+      ticks: { maxTicksLimit: 6, display: false, precision: 0 },
+      grid: {
+        color: context =>
+          context.index === (context.chart.scales.y?.ticks.length ?? 0) - 1
+            ? "transparent"
+            : "#383838",
+        drawTicks: false,
+      },
+      border: { display: false },
+    },
+  },
+};
 </script>
 <template>
-  <div class="chart-parent">
-    <Line
-      id="chart"
-      :data="{
-        labels: weekDays,
-        datasets: [
-          {
-            label: 'Views',
-            data: [...weekData, sunday ?? 0],
-            borderColor: '#C9C9C9',
-            pointStyle: false,
-          },
-        ],
-      }"
-      :options="{
-        responsive: true,
-        layout: {
-          autoPadding: false,
-        },
-        scales: {
-          x: {
-            ticks: {
-              // This thing is giving useless gap so we basically remove ticks
-              // and make own
-              display: false,
-            },
-            grid: {
-              color: (context) => {
-                if (
-                  context.index === context.chart.scales.x.ticks.length - 1 ||
-                  context.index === 0
-                )
-                  return 'transparent';
-                return '#383838';
-              },
-              drawTicks: false,
-            },
-          },
-          y: {
-            ticks: {
-              maxTicksLimit: 6,
-              display: false,
-            },
-            grid: {
-              color: (context) => {
-                if (context.index === context.chart.scales.y.ticks.length - 1)
-                  return 'transparent';
-                return '#383838';
-              },
-              drawTicks: false,
-            },
-          },
-        },
-      }"
-    />
-  </div>
-  <div id="week-days">
-    <span v-for="day in weekDays" :key="day">{{ day }}</span>
-  </div>
+  <section class="chart" aria-label="Views this week">
+    <div class="summary">
+      <span class="label">Views this week</span>
+      <span class="total">{{ status === "success" ? data?.total ?? 0 : "–" }}</span>
+    </div>
+    <div class="chart-parent">
+      <ClientOnly>
+        <Line :data="chartData" :options="options" />
+      </ClientOnly>
+    </div>
+    <div id="week-days">
+      <span v-for="day in weekDays" :key="day">{{ day }}</span>
+    </div>
+  </section>
 </template>
 <style lang="stylus" scoped>
+.chart
+  padding ss-lg-20 0 ss-md-12
+  border-bottom 1px solid cs-outline
+
+.summary
+  display flex
+  justify-content space-between
+  align-items baseline
+  padding 0 ss-xl-25 ss-md-12
+
+  .label
+    font-size fs-md-15
+    color cs-secondary
+
+  .total
+    font-size fs-lg-20
+    color cs-primary
+
 // Chart.js is dependent on parent element for responsiveness
 .chart-parent
+  position relative
   width 100%
-  aspect-ratio 2
+  aspect-ratio 2.5
 
 #week-days
   display flex

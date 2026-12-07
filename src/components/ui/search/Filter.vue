@@ -4,25 +4,21 @@ const { show, title } = defineProps<{
   title: string;
 }>();
 
-const emit = defineEmits<{
-  (event: "close"): void;
-}>();
+const emit = defineEmits<(event: "close") => void>();
 
-function onKeydown(event: KeyboardEvent) {
-  if (event.key === "Escape") emit("close");
-}
-
-onMounted(() => {
-  window.onkeydown = onKeydown;
-});
+useEscapeKey(
+  () => show,
+  () => emit("close"),
+);
 </script>
 <template>
   <UiModal
     :title="title"
-    @close="$emit('close')"
     class="visibility"
     :class="{ show }"
+    :inert="!show"
     without-close-button
+    @close="emit('close')"
   >
     <slot />
   </UiModal>
@@ -33,6 +29,7 @@ onMounted(() => {
   opacity 0
   pointer-events none
   z-index 100
+  max-width 320px
 
   &.show
     transition all .3s ease

@@ -1,5 +1,6 @@
 <template>
-  <form v-bind="$attrs" class="form">
+  <!-- POST keeps fields out of the URL if submitted before hydration -->
+  <form method="post" v-bind="$attrs" class="form">
     <slot />
   </form>
 </template>

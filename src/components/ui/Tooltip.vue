@@ -7,7 +7,7 @@ const { label, position, withArrow, dontShowOnHover, show } = defineProps<{
   show?: boolean;
 }>();
 
-const displayArrow = withArrow !== undefined ? 1 : 0;
+const displayArrow = computed(() => (withArrow ? 1 : 0));
 </script>
 <template>
   <div class="tooltip-wrapper" :data-position="position ?? 'top'">

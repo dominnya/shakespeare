@@ -8,6 +8,8 @@ const { show, opacity } = defineProps<{
   <div
     :class="{ show }"
     :style="{ backgroundColor: `rgba(0, 0, 0, ${opacity ?? 0.65})` }"
+    :aria-hidden="!show"
+    :inert="!show"
     class="overlay"
   >
     <slot />

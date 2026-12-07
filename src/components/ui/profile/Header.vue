@@ -1,11 +1,12 @@
 <script lang="ts" setup>
 import { PhPencilSimple } from "@phosphor-icons/vue/compact";
 
-const { avatarUrl, username, nickname, withEditButton } = defineProps<{
+const { avatarUrl, username, nickname, withEditButton, admin } = defineProps<{
   avatarUrl?: string | null;
   username: string;
   nickname?: string | null;
   withEditButton?: boolean;
+  admin?: boolean;
 }>();
 </script>
 <template>
@@ -13,10 +14,18 @@ const { avatarUrl, username, nickname, withEditButton } = defineProps<{
     <UiAvatar :src="avatarUrl" :nickname="nickname || username" :size="150" />
     <div id="info">
       <div id="content">
-        <span id="nickname">{{ nickname || username }}</span>
-        <span v-if="nickname" id="username">{{ username }}</span>
+        <h1 id="nickname">
+          {{ nickname || username }}
+          <span v-if="admin" class="badge">Admin</span>
+        </h1>
+        <span v-if="nickname && nickname !== username" id="username">@{{ username }}</span>
       </div>
-      <NuxtLink v-if="withEditButton" to="/settings/profile" id="edit-button">
+      <NuxtLink
+        v-if="withEditButton"
+        to="/settings"
+        id="edit-button"
+        aria-label="Edit profile"
+      >
         <PhPencilSimple :size="20" weight="fill" />
       </NuxtLink>
     </div>
@@ -66,8 +75,23 @@ const { avatarUrl, username, nickname, withEditButton } = defineProps<{
   flex-direction column
 
   #nickname
+    display flex
+    align-items center
+    gap ss-sm-7
+    margin 0
     font-size fs-lg-20
+    font-weight 500
     color cs-primary
+
+    .badge
+      padding ss-xxs-2 ss-sm-7
+      border 1px solid cs-outline
+      border-radius rs-sm-4
+      font-size fs-sm-10
+      font-weight 600
+      letter-spacing .05em
+      text-transform uppercase
+      color cs-dimmed
 
   #username
     font-size fs-md-16

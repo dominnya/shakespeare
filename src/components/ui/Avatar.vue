@@ -1,28 +1,37 @@
 <script lang="ts" setup>
 const { src, nickname, size } = defineProps<{
   src?: string | null;
-  nickname?: string;
+  nickname?: string | null;
   size: number;
 }>();
 
-const avatarSize = size + "px";
-const presetLetterSize = size * 0.7 + "px";
+const failed = ref(false);
+watch(
+  () => src,
+  () => (failed.value = false),
+);
+
+const avatarSize = computed(() => `${size}px`);
+const presetLetterSize = computed(() => `${size * 0.5}px`);
+const letter = computed(() => (nickname ?? "").trim().charAt(0).toUpperCase());
 </script>
 <template>
   <img
-    v-if="src"
+    v-if="src && !failed"
     :src="src"
-    :alt="nickname"
+    :alt="nickname ?? ''"
     loading="lazy"
     class="avatar"
     v-bind="$attrs"
+    @error="failed = true"
   />
-  <div v-else class="avatar preset">
-    {{ (nickname ?? "").split("")[0] }}
+  <div v-else class="avatar preset" aria-hidden="true" v-bind="$attrs">
+    {{ letter }}
   </div>
 </template>
 <style lang="stylus" scoped>
 .avatar
+  flex-shrink 0
   border-radius rs-circle
   object-fit cover
   width v-bind(avatarSize)
@@ -35,7 +44,6 @@ const presetLetterSize = size * 0.7 + "px";
     align-items center
     justify-content center
 
-    background-color cs-outline
     color cs-dimmed
     aspect-ratio 1
 

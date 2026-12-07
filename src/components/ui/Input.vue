@@ -1,65 +1,73 @@
 <script lang="ts" setup>
+defineOptions({ inheritAttrs: false });
+
 const { type, placeholder, fieldName } = defineProps<{
   type?: string;
   placeholder?: string;
   fieldName?: string;
 }>();
 
-function onFileChange(event: Event) {
-  // Get file location
-  const files = (event.target as HTMLInputElement).files;
-  if (!files) return;
+/** Text value; for `type="file"` it holds the alternative URL input. */
+const model = defineModel<string>({ default: "" });
+const fileName = ref("");
+const input = ref<HTMLInputElement | null>(null);
 
-  const input = document.querySelector(
-    ".file-wrapper .text",
-  ) as HTMLInputElement;
-  if (!input) return;
-
-  input.value = files[0].name;
-}
-
-function onInputChange() {
-  const files = document.querySelector(
-    ".file.input input[type=file]",
-  ) as HTMLInputElement;
-  if (!files) return;
-
-  // Remove file from input
-  files.value = "";
-}
-
-const input = ref(null);
-defineExpose({
-  input,
+// File inputs: layout attributes style the visible wrapper, the rest
+// (accept, id, ...) configure the hidden native input
+const attrs = useAttrs();
+const wrapperAttrs = computed(() => ({
+  class: attrs.class,
+  style: attrs.style,
+}));
+const fileAttrs = computed(() => {
+  const { class: _, style: __, ...rest } = attrs;
+  return rest;
 });
+
+function onFileChange(event: Event) {
+  const file = (event.target as HTMLInputElement).files?.[0];
+  fileName.value = file?.name ?? "";
+  // A picked file replaces a typed URL
+  if (file) model.value = "";
+}
+
+function onUrlInput() {
+  fileName.value = "";
+  if (input.value) input.value.value = "";
+}
+
+defineExpose({ input });
 </script>
 <template>
-  <div v-if="type === 'file'" class="file-wrapper">
+  <div v-if="type === 'file'" class="file-wrapper" v-bind="wrapperAttrs">
     <input
+      v-model="model"
       type="text"
       class="text input splice"
       :name="fieldName + 'Url'"
-      :placeholder="placeholder"
-      @input="onInputChange"
+      :placeholder="fileName || placeholder"
+      :aria-label="placeholder"
+      @input="onUrlInput"
     />
     <label class="file input">
       <input
+        ref="input"
         type="file"
         :name="fieldName"
+        v-bind="fileAttrs"
         @change="onFileChange"
-        ref="input"
-        v-bind="$attrs"
       />
-      Select File
+      {{ fileName ? "Change" : "Select File" }}
     </label>
   </div>
   <input
     v-else
+    ref="input"
+    v-model="model"
     :type="type"
     :placeholder="placeholder"
     :name="fieldName"
     class="text input"
-    ref="input"
     v-bind="$attrs"
   />
 </template>
@@ -72,6 +80,7 @@ defineExpose({
     border-radius 0 rs-md-6 rs-md-6 0
 
     background-color cs-outline
+    color cs-secondary
     cursor pointer
     white-space nowrap
 
@@ -109,6 +118,10 @@ defineExpose({
     border 1px solid cs-dimmed
 
     transition border .2s ease
+
+  &:disabled
+    background-color cs-disabled-input
+    color cs-dimmed
 
 .input
   appearance none

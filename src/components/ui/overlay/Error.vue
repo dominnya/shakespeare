@@ -5,21 +5,16 @@ const { show, title, content } = defineProps<{
   content: string;
 }>();
 
-const emit = defineEmits<{
-  (event: "close"): void;
-}>();
+const emit = defineEmits<(event: "close") => void>();
 
-function onKeydown(event: KeyboardEvent) {
-  if (event.key === "Escape") emit("close");
-}
-
-onMounted(() => {
-  window.onkeydown = onKeydown;
-});
+useEscapeKey(
+  () => show,
+  () => emit("close"),
+);
 </script>
 <template>
-  <UiOverlay :show="show" :opacity="0.5">
-    <UiModal :title="title" @close="$emit('close')">
+  <UiOverlay :show="show" :opacity="0.5" @click.self="emit('close')">
+    <UiModal :title="title" role="alertdialog" @close="emit('close')">
       {{ content }}
     </UiModal>
   </UiOverlay>

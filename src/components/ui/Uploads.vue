@@ -1,156 +1,178 @@
 <script lang="ts" setup>
+import type { MediaKind } from "#shared/types/api";
+
 const {
   username,
+  filename = "",
+  kind,
   quantity = 10,
-  page: rawPage = 1,
-  filename: rawFilename = () => "",
+  idle = false,
 } = defineProps<{
+  /** Only uploads by this user */
   username?: string;
+  /** Search query */
+  filename?: string;
+  kind?: MediaKind;
+  /** Uploads per page */
   quantity?: number;
-  page?: number;
-  filename?: () => string;
+  /** Nothing to search for yet, don't fetch */
+  idle?: boolean;
 }>();
 
-const cookie = useCookie("api_key");
-
-if (!cookie.value) {
-  await navigateTo("/login");
+function query(page: number) {
+  return {
+    quantity,
+    page,
+    username,
+    filename: filename || undefined,
+    kind,
+  };
 }
 
-const filename = computed<string>(() => rawFilename());
-const page = ref(rawPage);
+// The first page is rendered on the server, the rest loads on scroll
+const { data: firstPage, error: firstError } = await useFetch<UploadItem[]>(
+  "/api/search",
+  {
+    query: query(1),
+    key: `uploads:${username ?? ""}:${filename}:${kind ?? ""}`,
+    watch: false,
+    immediate: !idle,
+  },
+);
 
-const { data, pending, error, refresh, execute, status } =
-  await useFetch("/api/search", {
-    headers: {
-      Authorization: cookie.value as string,
-    },
-    params: {
-      quantity,
-      page,
-      username,
-      filename,
-    },
-    server: false,
-  });
+type Status = "idle" | "loading" | "done" | "error";
 
-if (error.value) throw createError(error.value);
+const items = ref<UploadItem[]>(firstPage.value ?? []);
+const page = ref(firstPage.value ? 1 : 0);
+const status = ref<Status>(
+  firstError.value
+    ? "error"
+    : firstPage.value && firstPage.value.length < quantity
+      ? "done"
+      : "idle",
+);
+const error = ref(firstError.value ? errorMessage(firstError.value) : "");
 
-let initiallyLoaded = false;
+// Responses for outdated filters are dropped
+let generation = 0;
+let sentinelVisible = false;
 
-// Do not spam change loadMore value in the infinite scroll
-// Via state
-let loadMore: boolean = false;
+async function loadMore() {
+  if (idle || status.value === "loading" || status.value === "done") return;
 
-const posts = ref(data.value ?? []);
+  const current = generation;
+  status.value = "loading";
 
-watch(data, () => {
-  if (!initiallyLoaded) {
-    posts.value = data.value ?? [];
-    initiallyLoaded = true;
-  }
-});
-async function onScroll(event: Event) {
-  const element = event.target as HTMLElement;
+  try {
+    const result = await $fetch<UploadItem[]>("/api/search", {
+      query: query(page.value + 1),
+    });
+    if (current !== generation) return;
 
-  // Ignore million onScroll calls when the value is already incremented
-  if (
-    Math.abs(
-      element.scrollHeight - element.scrollTop - element.clientHeight,
-    ) < 400 &&
-    !loadMore
-  ) {
-    loadMore = true;
+    items.value.push(...result);
     page.value++;
-    await refresh();
-    loadMore = false;
-    if (!data.value?.length) return;
-    posts.value.push(...data.value);
-    // posts.value = [...(posts.value ?? []), ...()];
+    status.value = result.length < quantity ? "done" : "idle";
+  } catch (cause) {
+    if (current !== generation) return;
+    error.value = errorMessage(cause);
+    status.value = "error";
+    return;
   }
+
+  // Keep filling while the end of the list is still on screen
+  if (sentinelVisible) await nextTick(loadMore);
 }
 
-async function reset() {
-  loadMore = true;
-  posts.value = [];
-  page.value = 1;
-  await refresh();
-  posts.value = data.value ?? [];
-  loadMore = false;
+function reset() {
+  generation++;
+  items.value = [];
+  page.value = 0;
+  error.value = "";
+  status.value = "idle";
+  loadMore();
 }
+
+watch(() => [username, filename, kind, idle], reset);
+
+const sentinel = ref<HTMLElement | null>(null);
+let observer: IntersectionObserver | undefined;
 
 onMounted(() => {
-  const layout = document.getElementById("__nuxt");
-  // Add infinite scroll functionality
-  layout?.addEventListener("scroll", onScroll);
+  observer = new IntersectionObserver(
+    ([entry]) => {
+      sentinelVisible = !!entry?.isIntersecting;
+      if (sentinelVisible) loadMore();
+    },
+    { rootMargin: "400px" },
+  );
+  if (sentinel.value) observer.observe(sentinel.value);
 });
 
-watch(pending, () => {
-  if (!data.value?.length && !pending.value && posts) {
-    const layout = document.getElementById("__nuxt");
-    // Remove infinite scroll functionality if there are no more posts
-    layout?.removeEventListener("scroll", onScroll);
-  }
-});
+onBeforeUnmount(() => observer?.disconnect());
 
-watch(filename, reset);
+/** Removes an upload from the list without refetching. */
+function remove(id: number) {
+  items.value = items.value.filter(item => item.id !== id);
+}
 
-defineExpose({ data, pending, error, refresh, execute });
+defineExpose({ reset, remove });
 </script>
 <template>
-  <div class="posts" v-bind="$attrs">
-    <slot name="posts" :posts="posts">
-      <div v-for="post in posts" :key="post.id">
-        <UiPostInner
-          :avatar="post.author.avatar_url"
-          :nickname="post.author.nickname"
-          :username="post.author.username"
-          :date="post.created_at"
-          :views="post.views"
-          :src="'/' + post.filename + '/raw'"
-          :href="'/' + post.filename"
-        />
-      </div>
-    </slot>
-  </div>
-  <div v-if="pending && status === 'pending'">
-    <slot name="pending">
-      <span class="center">
-        <UiLoader :loading="pending" />
-      </span>
-    </slot>
-  </div>
-  <div v-if="pending && status === 'idle'">
+  <div v-if="idle">
     <slot name="idle">
-      <span class="center"> Nothing just yet... </span>
+      <span class="center">Nothing just yet...</span>
     </slot>
   </div>
-  <div v-if="!data?.length && !pending && !(posts ?? []).length">
-    <slot name="no-posts">
-      <span class="center">
-        No posts over here. {{ " " }}
-        <NuxtLink to="/upload" class="link">Make one</NuxtLink>! 🌎
-      </span>
-    </slot>
-  </div>
-  <div class="center" v-if="!data?.length && !pending && (posts ?? []).length">
-    <slot name="no-posts-left">
-      <span>No more posts over here...</span>
-    </slot>
-  </div>
+  <template v-else>
+    <div class="posts" v-bind="$attrs">
+      <slot name="posts" :posts="items">
+        <div v-for="post in items" :key="post.id">
+          <UiPostInner :upload="post" />
+        </div>
+      </slot>
+    </div>
+    <div v-if="status === 'loading'">
+      <slot name="pending">
+        <span class="center">
+          <UiLoader />
+        </span>
+      </slot>
+    </div>
+    <div v-else-if="status === 'error'" class="center error">
+      <span>{{ error }}</span>
+      <UiButton variant="secondary" type="button" @click="loadMore">Retry</UiButton>
+    </div>
+    <div v-else-if="status === 'done' && !items.length">
+      <slot name="no-posts">
+        <span class="center">
+          No posts over here.&nbsp;
+          <NuxtLink to="/upload" class="link">Make one</NuxtLink>! 🌎
+        </span>
+      </slot>
+    </div>
+    <div v-else-if="status === 'done' && page > 1">
+      <slot name="no-posts-left">
+        <span class="center">No more posts over here...</span>
+      </slot>
+    </div>
+  </template>
+  <div ref="sentinel" aria-hidden="true" class="sentinel" />
 </template>
 <style lang="stylus" scoped>
 .posts > div
   border-bottom 1px solid cs-outline
+
+.sentinel
+  height 1px
 
 .center
   display flex
   justify-content center
   align-items center
   color cs-dimmed
+  text-align center
 
-  padding-top ss-xl-25
-  padding-bottom ss-xl-25
+  padding ss-xl-25
 
   .link
     color cs-secondary
@@ -160,4 +182,8 @@ defineExpose({ data, pending, error, refresh, execute });
       text-decoration underline
       text-underline-offset 3px
       text-decoration-thickness 1px
+
+.error
+  flex-direction column
+  gap ss-md-12
 </style>

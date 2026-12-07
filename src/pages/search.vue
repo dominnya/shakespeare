@@ -1,23 +1,36 @@
 <script lang="ts" setup>
-const cookie = useCookie("api_key");
+import type { MediaKind } from "#shared/types/api";
 
-if (!cookie.value) {
-  await navigateTo("/login");
-}
+useHead({
+  title: "Search",
+});
 
-const input = ref<{ inputValue: string } | null>(null);
-const computeInput = () => input.value?.inputValue ?? "";
+const query = ref("");
+const kind = ref<MediaKind>();
+const username = ref("");
+
+// Filters alone are enough to search
+const idle = computed(() => !query.value && !kind.value && !username.value);
 </script>
 <template>
   <div>
-    <UiSearchHeader ref="input" />
-    <UiUploads :filename="computeInput">
-      <template v-slot:idle>
+    <UiSearchHeader
+      v-model:query="query"
+      v-model:kind="kind"
+      v-model:username="username"
+    />
+    <UiUploads
+      :filename="query"
+      :kind="kind"
+      :username="username || undefined"
+      :idle="idle"
+    >
+      <template #idle>
         <span class="center">
           Type your search query to find something 👏
         </span>
       </template>
-      <template v-slot:no-posts>
+      <template #no-posts>
         <span class="center">
           No posts were found, maybe try tweaking some filters?
         </span>
@@ -31,6 +44,7 @@ const computeInput = () => input.value?.inputValue ?? "";
   justify-content center
   align-items center
   color cs-dimmed
+  text-align center
 
-  padding ss-xxl-48 0
+  padding ss-xxl-48 ss-xl-25
 </style>

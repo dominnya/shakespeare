@@ -1,32 +1,31 @@
 <script lang="ts" setup>
-const { date, views } = defineProps<{
+const { date, views, size } = defineProps<{
   date: string;
   views: number;
+  size?: number | null;
 }>();
 
-const postDate = new Date(date);
-const minutes =
-  postDate.getMinutes().toString().length === 1
-    ? `0${postDate.getMinutes()}`
-    : postDate.getMinutes();
-const hours = postDate.getHours();
-const day = postDate.getDate();
-const month = postDate.toLocaleString("default", { month: "short" });
-const year = postDate.getFullYear();
+const sameYear = computed(
+  () => new Date(date).getFullYear() === new Date().getFullYear(),
+);
 </script>
 <template>
   <div class="info">
     <span class="timestamp">
-      {{ new Date().getFullYear() !== year ? year + ", " : undefined
-      }}{{ month }} {{ day }}, {{ hours }}:{{ minutes }}
+      <!-- Formatted in the viewer's locale & time zone without hydration mismatches -->
+      <NuxtTime
+        :datetime="date"
+        :year="sameYear ? undefined : 'numeric'"
+        month="short"
+        day="numeric"
+        hour="numeric"
+        minute="2-digit"
+      />
+      <template v-if="size"> · {{ formatBytes(size) }}</template>
     </span>
     <div class="views">
-      <span class="count">
-        {{ views }}
-      </span>
-      <span class="label">
-        {{ views === 1 ? "View" : "Views" }}
-      </span>
+      <span class="count">{{ views }}</span>
+      <span class="label">{{ views === 1 ? "View" : "Views" }}</span>
     </div>
   </div>
 </template>
@@ -34,6 +33,7 @@ const year = postDate.getFullYear();
 .info
   display flex
   justify-content space-between
+  gap ss-sm-10
 
   padding-left ss-sm-10
   padding-right ss-sm-10
