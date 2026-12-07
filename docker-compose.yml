@@ -27,7 +27,7 @@ services:
       retries: 10
 
   # S3-compatible object storage. Any S3 provider works in production
-  # (AWS S3, Cloudflare R2, Backblaze B2, Garage, ...); see README.
+  # (AWS S3, Cloudflare R2, Backblaze B2, Garage, ...); see docs/README.md.
   storage:
     image: rustfs/rustfs:1.0.7
     restart: unless-stopped
