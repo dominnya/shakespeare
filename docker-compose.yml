@@ -1,0 +1,76 @@
+name: shakespeare
+
+# Full stack: `docker compose up -d --build`
+# Only backing services (for `bun dev` on the host): `docker compose up -d postgres storage`
+
+x-s3-credentials: &s3-credentials
+  S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-shakespeare}
+  S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-shakespeare-secret}
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-shakespeare}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-shakespeare}
+      POSTGRES_DB: ${POSTGRES_DB:-shakespeare}
+    volumes:
+      # Postgres 18+ keeps versioned data directories under this path
+      - postgres:/var/lib/postgresql
+    ports:
+      - 127.0.0.1:${POSTGRES_PORT:-5432}:5432
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # S3-compatible object storage. Any S3 provider works in production
+  # (AWS S3, Cloudflare R2, Backblaze B2, Garage, ...); see README.
+  storage:
+    image: rustfs/rustfs:1.0.7
+    restart: unless-stopped
+    environment:
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY_ID:-shakespeare}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_ACCESS_KEY:-shakespeare-secret}
+      RUSTFS_CONSOLE_ENABLE: "false"
+    volumes:
+      - storage:/data
+    ports:
+      - 127.0.0.1:${S3_PORT:-9000}:9000
+    healthcheck:
+      test: [CMD, curl, -fsS, http://localhost:9000/health]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      storage:
+        condition: service_healthy
+    environment:
+      <<: *s3-credentials
+      DATABASE_URL: postgres://${POSTGRES_USER:-shakespeare}:${POSTGRES_PASSWORD:-shakespeare}@postgres:5432/${POSTGRES_DB:-shakespeare}
+      S3_ENDPOINT: http://storage:9000
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_BUCKET_NAME: ${S3_BUCKET_NAME:-shakespeare}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set BETTER_AUTH_SECRET in .env (openssl rand -base64 32)}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:3000}
+      MAX_UPLOAD_SIZE: ${MAX_UPLOAD_SIZE:-104857600}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+    ports:
+      - ${PORT:-3000}:3000
+    healthcheck:
+      test: [CMD, wget, -qO-, http://127.0.0.1:3000/api/health]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres:
+  storage:

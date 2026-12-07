@@ -1,0 +1,11 @@
+node_modules
+.nuxt
+.nitro
+.output
+.cache
+.env
+.env.*
+!.env.example
+.git
+tests/ui/screenshots
+*.log
