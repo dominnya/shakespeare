@@ -29,6 +29,9 @@ function query(page: number) {
   };
 }
 
+// Has to run before the first await to reach template refs
+defineExpose({ reset, remove });
+
 // The first page is rendered on the server, the rest loads on scroll
 const { data: firstPage, error: firstError } = await useFetch<UploadItem[]>(
   "/api/search",
@@ -114,8 +117,6 @@ onBeforeUnmount(() => observer?.disconnect());
 function remove(id: number) {
   items.value = items.value.filter(item => item.id !== id);
 }
-
-defineExpose({ reset, remove });
 </script>
 <template>
   <div v-if="idle">
