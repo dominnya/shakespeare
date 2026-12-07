@@ -241,8 +241,9 @@ for (const [device, viewport] of Object.entries(viewports)) {
     );
     check(config.Parameters.type === "pronounceable", "config: link style");
     check(config.Parameters.length === "6", "config: link length");
+    // Escaped, or ShareX would read {author} as its own syntax and fail
     check(
-      config.Parameters.embed_title === "Shot by {author}",
+      config.Parameters.embed_title === "Shot by \\{author\\}",
       "config: embed title",
     );
     check(config.Parameters.embed_color === "#5865F2", "config: embed colour");
@@ -259,8 +260,12 @@ for (const [device, viewport] of Object.entries(viewports)) {
         type: "image/png",
       }),
     );
+    // ShareX drops the backslashes that escape its syntax before sending
+    const sent = Object.entries(
+      config.Parameters as Record<string, string>,
+    ).map(([key, value]) => [key, value.replace(/\\(.)/g, "$1")]);
     const response = await fetch(
-      `${config.RequestURL}?${new URLSearchParams(config.Parameters)}`,
+      `${config.RequestURL}?${new URLSearchParams(sent)}`,
       { method: config.RequestMethod, headers: config.Headers, body: form },
     );
     const link = await response.text();
@@ -272,8 +277,8 @@ for (const [device, viewport] of Object.entries(viewports)) {
 
     const html = await fetch(link).then(r => r.text());
     check(
-      /property="og:title" content="Shot by [^"]+"/.test(html),
-      "og:title from the embed",
+      /property="og:title" content="Shot by [^"{}\\]+"/.test(html),
+      "og:title from the embed, with {author} filled in",
     );
     check(html.includes('content="#5865F2"'), "theme-color from the embed");
     check(html.includes('content="summary"'), "thumbnail twitter card");

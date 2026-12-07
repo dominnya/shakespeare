@@ -183,28 +183,19 @@ async function copyKey() {
   }
 }
 
-/** Custom uploader config, see https://getsharex.com/docs/custom-uploader */
 function downloadShareXConfig(key: string) {
-  const { host } = window.location;
-  const config = {
-    Version: "17.0.0",
-    Name: `Shakespeare (${host})`,
-    DestinationType: "ImageUploader, TextUploader, FileUploader",
-    RequestMethod: "POST",
-    RequestURL: `${origin}/api/files`,
-    Parameters: uploadParams.value,
-    Headers: { Authorization: key },
-    Body: "MultipartFormData",
-    FileFormName: "file",
-    URL: "{response}",
-  };
-
+  const config = shareXConfig({
+    origin,
+    apiKey: key,
+    params: uploadParams.value,
+  });
   const blob = new Blob([JSON.stringify(config, null, 2)], {
     type: "application/json",
   });
+  const host = window.location.host.replace(/[^a-z0-9.-]/gi, "_");
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
-  link.download = `shakespeare-${host.replace(/[^a-z0-9.-]/gi, "_")}.sxcu`;
+  link.download = `shakespeare-${host}.sxcu`;
   link.click();
   URL.revokeObjectURL(link.href);
 }
