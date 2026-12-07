@@ -223,7 +223,11 @@ function downloadShareXConfig(key: string) {
         <div class="field">
           <UiLabel for="avatar" label="Avatar" />
           <div class="avatar-row">
-            <UiAvatar :src="user?.image" :nickname="user?.name || user?.username" :size="44" />
+            <UiAvatar
+              :src="user?.image"
+              :nickname="user?.name || user?.username"
+              :size="44"
+            />
             <UiInput
               id="avatar"
               ref="avatarField"
@@ -235,12 +239,19 @@ function downloadShareXConfig(key: string) {
               class="grow"
             />
           </div>
-          <button v-if="user?.image" type="button" class="text-button" @click="removeAvatar">
+          <button
+            v-if="user?.image"
+            type="button"
+            class="text-button"
+            @click="removeAvatar"
+          >
             Remove avatar
           </button>
         </div>
         <div class="actions">
-          <UiButton type="submit" :disabled="profile.saving">Save profile</UiButton>
+          <UiButton type="submit" :disabled="profile.saving"
+            >Save profile</UiButton
+          >
         </div>
       </UiForm>
     </section>
@@ -280,7 +291,9 @@ function downloadShareXConfig(key: string) {
           required
         />
         <div class="actions">
-          <UiButton type="submit" :disabled="password.saving">Change password</UiButton>
+          <UiButton type="submit" :disabled="password.saving"
+            >Change password</UiButton
+          >
         </div>
       </UiForm>
     </section>
@@ -298,11 +311,19 @@ function downloadShareXConfig(key: string) {
         <div class="link-options">
           <div class="option">
             <label for="slug-type" class="option-label">Style</label>
-            <UiSelect id="slug-type" v-model="uploader.slugType" :options="slugTypes" />
+            <UiSelect
+              id="slug-type"
+              v-model="uploader.slugType"
+              :options="slugTypes"
+            />
           </div>
           <div class="option">
             <label for="slug-length" class="option-label">Length</label>
-            <UiSelect id="slug-length" v-model="uploader.slugLength" :options="slugLengths" />
+            <UiSelect
+              id="slug-length"
+              v-model="uploader.slugLength"
+              :options="slugLengths"
+            />
           </div>
         </div>
         <p class="example">
@@ -336,11 +357,20 @@ function downloadShareXConfig(key: string) {
         </span>
         <div class="key-value">
           <code>{{ createdKey }}</code>
-          <UiButton variant="secondary" type="button" aria-label="Copy key" @click="copyKey">
+          <UiButton
+            variant="secondary"
+            type="button"
+            aria-label="Copy key"
+            @click="copyKey"
+          >
             <PhCopy :size="18" />
           </UiButton>
         </div>
-        <button type="button" class="text-button" @click="downloadShareXConfig(createdKey)">
+        <button
+          type="button"
+          class="text-button"
+          @click="downloadShareXConfig(createdKey)"
+        >
           Download the config again with the current settings
         </button>
       </div>
@@ -380,10 +410,13 @@ function downloadShareXConfig(key: string) {
     <section class="section">
       <h2 class="heading">Session</h2>
       <p class="description">
-        Signed in as <strong>@{{ user?.username }}</strong>.
+        Signed in as <strong>@{{ user?.username }}</strong
+        >.
       </p>
       <div>
-        <UiButton variant="secondary" type="button" @click="signOut">Sign out</UiButton>
+        <UiButton variant="secondary" type="button" @click="signOut"
+          >Sign out</UiButton
+        >
       </div>
     </section>
 

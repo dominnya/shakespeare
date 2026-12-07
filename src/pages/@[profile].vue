@@ -67,7 +67,10 @@ useHead({
                   :src="'/' + post.filename + '/raw'"
                   :mimetype="post.mimetype"
                   :extension="post.extension"
-                  :name="post.originalName ?? publicFileName(post.filename, post.extension)"
+                  :name="
+                    post.originalName ??
+                    publicFileName(post.filename, post.extension)
+                  "
                   :size="post.size"
                   :width="post.width"
                   :height="post.height"
@@ -87,7 +90,9 @@ useHead({
   </div>
   <div v-else>
     <UiProfileHeader
-      :username="error?.statusCode === 404 ? 'No user found!' : 'Something went wrong'"
+      :username="
+        error?.statusCode === 404 ? 'No user found!' : 'Something went wrong'
+      "
       :with-edit-button="false"
     />
   </div>

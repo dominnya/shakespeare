@@ -105,7 +105,8 @@ async function copy(item: Item) {
           <span class="name">{{ item.name }}</span>
           <span class="details">
             <template v-if="item.status === 'uploading'">
-              {{ Math.round(item.progress * 100) }}% of {{ formatBytes(item.size) }}
+              {{ Math.round(item.progress * 100) }}% of
+              {{ formatBytes(item.size) }}
             </template>
             <template v-else-if="item.status === 'error'">
               <PhWarningCircle :size="14" weight="fill" class="error-icon" />

@@ -13,8 +13,8 @@
     "db:migrate": "bun src/server/database/migrate.ts",
     "db:rollback": "bun src/server/database/migrate.ts down",
     "db:types": "kysely-codegen",
-    "lint": "biome check .",
-    "format": "biome check --write .",
+    "lint": "eslint . && prettier --check .",
+    "format": "eslint --fix . && prettier --write .",
     "typecheck": "bun --bun nuxt typecheck",
     "test": "bun test tests/unit",
     "test:e2e": "bun test tests/e2e --timeout 30000",
@@ -35,17 +35,26 @@
     "vue-chartjs": "^5.3.7"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.9",
+    "@eslint/js": "^10.0.1",
     "@types/bun": "^1.4.5",
     "@types/pg": "^8.23.1",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.1.9",
+    "eslint-plugin-vue": "^10.13.0",
+    "globals": "^17.15.0",
     "kysely-codegen": "^0.20.0",
     "playwright-core": "^1.65.1",
+    "prettier": "^3.10.2",
     "stylus": "^0.64.0",
     "typescript": "~6.0.3",
+    "typescript-eslint": "^8.74.0",
     "vue-tsc": "^3.3.14"
   },
   "overrides": {
     "glob": "^14.0.7",
     "minimatch": "^11.0.9"
+  },
+  "prettier": {
+    "arrowParens": "avoid"
   }
 }

@@ -93,7 +93,11 @@ async function remove() {
   <article class="post">
     <div class="header">
       <div class="author">
-        <UiAvatar :src="upload.author.image" :nickname="authorName" :size="48" />
+        <UiAvatar
+          :src="upload.author.image"
+          :nickname="authorName"
+          :size="48"
+        />
         <div class="user">
           <NuxtLink
             v-if="user && upload.author.username"

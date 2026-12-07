@@ -10,7 +10,7 @@ import { type Kysely, sql } from "kysely";
  * - ShareX API keys are re-hashed so existing uploader configs keep working
  * - uploads store the object key instead of a public bucket URL
  */
-// biome-ignore lint/suspicious/noExplicitAny: migrations must not depend on the current schema
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- migrations must not depend on the current schema
 export async function up(db: Kysely<any>): Promise<void> {
   await db.schema
     .createTable("user")

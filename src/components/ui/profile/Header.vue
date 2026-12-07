@@ -18,12 +18,14 @@ const { avatarUrl, username, nickname, withEditButton, admin } = defineProps<{
           {{ nickname || username }}
           <span v-if="admin" class="badge">Admin</span>
         </h1>
-        <span v-if="nickname && nickname !== username" id="username">@{{ username }}</span>
+        <span v-if="nickname && nickname !== username" id="username"
+          >@{{ username }}</span
+        >
       </div>
       <NuxtLink
         v-if="withEditButton"
-        to="/settings"
         id="edit-button"
+        to="/settings"
         aria-label="Edit profile"
       >
         <PhPencilSimple :size="20" weight="fill" />

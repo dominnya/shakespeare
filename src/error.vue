@@ -19,8 +19,12 @@ useHead({
         <h1 class="title">
           {{ notFound ? "There's nothing here 🍃" : "Something went wrong" }}
         </h1>
-        <p v-if="!notFound && error.message" class="message">{{ error.message }}</p>
-        <UiButton type="button" @click="clearError({ redirect: '/' })">Go home</UiButton>
+        <p v-if="!notFound && error.message" class="message">
+          {{ error.message }}
+        </p>
+        <UiButton type="button" @click="clearError({ redirect: '/' })"
+          >Go home</UiButton
+        >
       </div>
     </LayoutMain>
   </LayoutWrapper>

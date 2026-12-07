@@ -214,7 +214,9 @@ async function closeError() {
         <span id="note">
           Your account will be assigned as an Administrator
         </span>
-        <UiButton id="button" type="submit" :disabled="!hydrated">Register</UiButton>
+        <UiButton id="button" type="submit" :disabled="!hydrated"
+          >Register</UiButton
+        >
       </div>
     </UiForm>
 

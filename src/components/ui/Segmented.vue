@@ -24,7 +24,12 @@ function onKeydown(event: KeyboardEvent) {
 }
 </script>
 <template>
-  <div class="segmented" role="radiogroup" :aria-label="label" @keydown="onKeydown">
+  <div
+    class="segmented"
+    role="radiogroup"
+    :aria-label="label"
+    @keydown="onKeydown"
+  >
     <button
       v-for="option in options"
       :key="String(option.value)"

@@ -129,11 +129,19 @@ const truncated = computed(
     </span>
   </div>
   <div v-else class="media file">
-    <component :is="icons[file.category]" :size="40" weight="fill" class="file-icon" />
+    <component
+      :is="icons[file.category]"
+      :size="40"
+      weight="fill"
+      class="file-icon"
+    />
     <div class="file-info">
-      <span class="file-name" :title="name ?? undefined">{{ name || "Untitled file" }}</span>
+      <span class="file-name" :title="name ?? undefined">{{
+        name || "Untitled file"
+      }}</span>
       <span class="file-meta">
-        {{ file.label }}<template v-if="size"> · {{ formatBytes(size) }}</template>
+        {{ file.label
+        }}<template v-if="size"> · {{ formatBytes(size) }}</template>
       </span>
     </div>
   </div>

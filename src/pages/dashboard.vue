@@ -171,9 +171,18 @@ const cards = computed(() => [
       <h2 class="heading">Users</h2>
       <p v-if="loadingUsers" class="muted">Loading…</p>
       <ul v-else class="users">
-        <li v-for="member in users" :key="member.id" class="user" :class="{ banned: member.banned }">
+        <li
+          v-for="member in users"
+          :key="member.id"
+          class="user"
+          :class="{ banned: member.banned }"
+        >
           <NuxtLink :to="`/@${member.username}`" class="identity">
-            <UiAvatar :src="member.image" :nickname="member.name || member.username" :size="40" />
+            <UiAvatar
+              :src="member.image"
+              :nickname="member.name || member.username"
+              :size="40"
+            />
             <div class="names">
               <span class="name">
                 {{ member.name || member.username }}
@@ -188,23 +197,53 @@ const cards = computed(() => [
             </div>
           </NuxtLink>
           <div v-if="member.id !== viewer?.id" class="actions">
-            <UiTooltip :label="member.role === 'admin' ? 'Make user' : 'Make admin'">
-              <UiButton variant="secondary" type="button" :aria-label="member.role === 'admin' ? 'Make user' : 'Make admin'" @click="toggleRole(member)">
-                <PhShieldCheck :size="18" :weight="member.role === 'admin' ? 'fill' : 'regular'" />
+            <UiTooltip
+              :label="member.role === 'admin' ? 'Make user' : 'Make admin'"
+            >
+              <UiButton
+                variant="secondary"
+                type="button"
+                :aria-label="
+                  member.role === 'admin' ? 'Make user' : 'Make admin'
+                "
+                @click="toggleRole(member)"
+              >
+                <PhShieldCheck
+                  :size="18"
+                  :weight="member.role === 'admin' ? 'fill' : 'regular'"
+                />
               </UiButton>
             </UiTooltip>
             <UiTooltip label="Set password">
-              <UiButton variant="secondary" type="button" aria-label="Set password" @click="passwordTarget = member">
+              <UiButton
+                variant="secondary"
+                type="button"
+                aria-label="Set password"
+                @click="passwordTarget = member"
+              >
                 <PhKey :size="18" />
               </UiButton>
             </UiTooltip>
             <UiTooltip :label="member.banned ? 'Unban' : 'Ban'">
-              <UiButton variant="secondary" type="button" :aria-label="member.banned ? 'Unban' : 'Ban'" @click="toggleBan(member)">
-                <PhProhibit :size="18" :weight="member.banned ? 'fill' : 'regular'" />
+              <UiButton
+                variant="secondary"
+                type="button"
+                :aria-label="member.banned ? 'Unban' : 'Ban'"
+                @click="toggleBan(member)"
+              >
+                <PhProhibit
+                  :size="18"
+                  :weight="member.banned ? 'fill' : 'regular'"
+                />
               </UiButton>
             </UiTooltip>
             <UiTooltip label="Delete">
-              <UiButton variant="danger" type="button" aria-label="Delete" @click="deleteTarget = member">
+              <UiButton
+                variant="danger"
+                type="button"
+                aria-label="Delete"
+                @click="deleteTarget = member"
+              >
                 <PhTrash :size="18" />
               </UiButton>
             </UiTooltip>
@@ -250,20 +289,37 @@ const cards = computed(() => [
               id="new-role"
               v-model="form.role"
               :options="[
-                { label: 'User', value: 'user', hint: 'Sees only their own uploads' },
-                { label: 'Administrator', value: 'admin', hint: 'Manages users & all uploads' },
+                {
+                  label: 'User',
+                  value: 'user',
+                  hint: 'Sees only their own uploads',
+                },
+                {
+                  label: 'Administrator',
+                  value: 'admin',
+                  hint: 'Manages users & all uploads',
+                },
               ]"
             />
           </div>
         </div>
         <div class="submit">
-          <UiButton type="submit" :disabled="form.creating">Create user</UiButton>
+          <UiButton type="submit" :disabled="form.creating"
+            >Create user</UiButton
+          >
         </div>
       </UiForm>
     </section>
 
-    <UiOverlay :show="!!passwordTarget" :opacity="0.5" @click.self="passwordTarget = null">
-      <UiModal :title="`Set password for @${passwordTarget?.username}`" @close="passwordTarget = null">
+    <UiOverlay
+      :show="!!passwordTarget"
+      :opacity="0.5"
+      @click.self="passwordTarget = null"
+    >
+      <UiModal
+        :title="`Set password for @${passwordTarget?.username}`"
+        @close="passwordTarget = null"
+      >
         <UiForm @submit.prevent="setPassword">
           <UiField
             v-model="newPassword"

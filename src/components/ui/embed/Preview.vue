@@ -51,7 +51,9 @@ const host = computed(() => {
           :style="{ borderLeftColor: embed.color }"
         >
           <div class="text">
-            <span v-if="embed.siteName" class="provider">{{ embed.siteName }}</span>
+            <span v-if="embed.siteName" class="provider">{{
+              embed.siteName
+            }}</span>
             <span v-if="embed.author" class="author">{{ embed.author }}</span>
             <span v-if="embed.title" class="title">{{ embed.title }}</span>
             <span v-if="embed.description" class="description">
@@ -72,10 +74,17 @@ const host = computed(() => {
     <div v-else class="telegram">
       <div class="bubble">
         <span class="url">{{ url }}</span>
-        <div class="card" :class="{ thumbnail: embed.enabled && !embed.largeImage }">
+        <div
+          class="card"
+          :class="{ thumbnail: embed.enabled && !embed.largeImage }"
+        >
           <div class="text">
-            <span class="site">{{ (embed.enabled && embed.siteName) || host }}</span>
-            <span v-if="embed.enabled && embed.title" class="title">{{ embed.title }}</span>
+            <span class="site">{{
+              (embed.enabled && embed.siteName) || host
+            }}</span>
+            <span v-if="embed.enabled && embed.title" class="title">{{
+              embed.title
+            }}</span>
             <span v-if="embed.enabled && embed.description" class="description">
               {{ embed.description }}
             </span>

@@ -20,9 +20,18 @@ const profile = computed(() =>
     />
     <div class="nest">
       <NuxtLink v-if="profile" :to="profile" class="above" tabindex="-1">
-        <UiAvatar :src="upload.author.image" :nickname="authorName" :size="48" />
+        <UiAvatar
+          :src="upload.author.image"
+          :nickname="authorName"
+          :size="48"
+        />
       </NuxtLink>
-      <UiAvatar v-else :src="upload.author.image" :nickname="authorName" :size="48" />
+      <UiAvatar
+        v-else
+        :src="upload.author.image"
+        :nickname="authorName"
+        :size="48"
+      />
     </div>
     <div class="content">
       <div class="author">
@@ -31,7 +40,10 @@ const profile = computed(() =>
         </NuxtLink>
         <span v-else class="nickname">{{ authorName }}</span>
         <span
-          v-if="upload.author.username && upload.author.name !== upload.author.username"
+          v-if="
+            upload.author.username &&
+            upload.author.name !== upload.author.username
+          "
           class="username"
         >
           @{{ upload.author.username }}
@@ -41,13 +53,20 @@ const profile = computed(() =>
         :src="`/${upload.filename}/raw`"
         :mimetype="upload.mimetype"
         :extension="upload.extension"
-        :name="upload.originalName ?? publicFileName(upload.filename, upload.extension)"
+        :name="
+          upload.originalName ??
+          publicFileName(upload.filename, upload.extension)
+        "
         :size="upload.size"
         :width="upload.width"
         :height="upload.height"
         preview
       />
-      <UiPostInfo :date="upload.createdAt" :views="upload.views" :size="getMediaKind(upload.mimetype) === 'other' ? null : upload.size" />
+      <UiPostInfo
+        :date="upload.createdAt"
+        :views="upload.views"
+        :size="getMediaKind(upload.mimetype) === 'other' ? null : upload.size"
+      />
     </div>
   </article>
 </template>

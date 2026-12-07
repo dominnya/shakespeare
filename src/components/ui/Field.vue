@@ -12,7 +12,12 @@ const model = defineModel<string>();
 <template>
   <div class="field">
     <UiLabel :for="fieldName" :label="label" :note="note" />
-    <UiInput :id="fieldName" v-model="model" :field-name="fieldName" v-bind="$attrs" />
+    <UiInput
+      :id="fieldName"
+      v-model="model"
+      :field-name="fieldName"
+      v-bind="$attrs"
+    />
   </div>
 </template>
 <style lang="stylus" scoped>

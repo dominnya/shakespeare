@@ -345,7 +345,7 @@ for (const [device, viewport] of Object.entries(viewports)) {
     check(!card.overflows, "file card overflows");
     // Owners receive the name in the API payload, it's just never rendered
     check(
-      // biome-ignore lint/performance/useDomNodeTextContent: rendered text only, textContent includes the payload script
+      // rendered text only, textContent includes the payload script
       !(await page.innerText("body")).includes("report-f3c3e269"),
       "media page shows the original name",
     );

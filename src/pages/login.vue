@@ -78,7 +78,9 @@ async function login() {
       </UiGroup>
       <div id="submit-footer">
         <span class="note">Accounts are created by an administrator</span>
-        <UiButton id="button" type="submit" :disabled="!hydrated">Login</UiButton>
+        <UiButton id="button" type="submit" :disabled="!hydrated"
+          >Login</UiButton
+        >
       </div>
     </UiForm>
 

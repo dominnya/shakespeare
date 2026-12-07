@@ -1,6 +1,6 @@
 import { type Kysely, sql } from "kysely";
 
-// biome-ignore lint/suspicious/noExplicitAny: unknown database
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- unknown database
 export async function up(db: Kysely<any>): Promise<void> {
   await db.schema.createType("role").asEnum(["USER", "ADMIN"]).execute();
 
@@ -11,7 +11,10 @@ export async function up(db: Kysely<any>): Promise<void> {
     .addColumn("avatar_url", "text")
     .addColumn("role", sql`role`, col => col.notNull().defaultTo("USER"))
     .addColumn("api_key", "text", col =>
-      col.unique().notNull().defaultTo(sql`gen_random_uuid()`),
+      col
+        .unique()
+        .notNull()
+        .defaultTo(sql`gen_random_uuid()`),
     )
     .execute();
 
@@ -41,7 +44,10 @@ export async function up(db: Kysely<any>): Promise<void> {
   await db.schema
     .createTable("auth_session")
     .addColumn("id", "text", col =>
-      col.unique().defaultTo(sql`gen_random_uuid()`).primaryKey(),
+      col
+        .unique()
+        .defaultTo(sql`gen_random_uuid()`)
+        .primaryKey(),
     )
     .addColumn("user_id", "int4", col =>
       col.references("auth_user.id").onDelete("cascade").notNull(),
@@ -94,7 +100,7 @@ export async function up(db: Kysely<any>): Promise<void> {
     .execute();
 }
 
-// biome-ignore lint/suspicious/noExplicitAny: unknown database
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- unknown database
 export async function down(db: Kysely<any>): Promise<void> {
   await db.schema.dropTable("view").execute();
   await db.schema.dropTable("upload").execute();

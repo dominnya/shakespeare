@@ -99,7 +99,9 @@ function clearFilters() {
           <UiButton variant="secondary" type="button" @click="clearFilters">
             Clear
           </UiButton>
-          <UiButton type="button" @click="filterModalOpened = false">Done</UiButton>
+          <UiButton type="button" @click="filterModalOpened = false"
+            >Done</UiButton
+          >
         </div>
       </div>
     </UiSearchFilter>

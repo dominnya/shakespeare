@@ -141,7 +141,9 @@ function remove(id: number) {
     </div>
     <div v-else-if="status === 'error'" class="center error">
       <span>{{ error }}</span>
-      <UiButton variant="secondary" type="button" @click="loadMore">Retry</UiButton>
+      <UiButton variant="secondary" type="button" @click="loadMore"
+        >Retry</UiButton
+      >
     </div>
     <div v-else-if="status === 'done' && !items.length">
       <slot name="no-posts">

@@ -124,7 +124,9 @@ const options: ChartOptions<"line"> = {
   <section class="chart" aria-label="Views this week">
     <div class="summary">
       <span class="label">Views this week</span>
-      <span class="total">{{ status === "success" ? data?.total ?? 0 : "–" }}</span>
+      <span class="total">{{
+        status === "success" ? (data?.total ?? 0) : "–"
+      }}</span>
     </div>
     <div class="chart-parent">
       <ClientOnly>

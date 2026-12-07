@@ -109,7 +109,11 @@ function reset() {
       <div class="text">
         <span class="label">Rich preview</span>
         <span class="hint">
-          {{ model.enabled ? "Text card with the media" : "Just the media, no text" }}
+          {{
+            model.enabled
+              ? "Text card with the media"
+              : "Just the media, no text"
+          }}
         </span>
       </div>
       <UiSwitch v-model="model.enabled" aria-label="Rich preview" />
@@ -123,7 +127,10 @@ function reset() {
         <textarea
           v-if="field.multiline"
           :id="`embed-${field.key}`"
-          :ref="element => element && (elements[field.key] = element as HTMLTextAreaElement)"
+          :ref="
+            element =>
+              element && (elements[field.key] = element as HTMLTextAreaElement)
+          "
           v-model="model[field.key]"
           class="control"
           rows="2"
@@ -133,7 +140,10 @@ function reset() {
         <input
           v-else
           :id="`embed-${field.key}`"
-          :ref="element => element && (elements[field.key] = element as HTMLInputElement)"
+          :ref="
+            element =>
+              element && (elements[field.key] = element as HTMLInputElement)
+          "
           v-model="model[field.key]"
           class="control"
           :maxlength="EMBED_LIMITS[field.key]"
@@ -143,7 +153,13 @@ function reset() {
 
       <div class="field">
         <span class="label">
-          Placeholders <span class="hint">· click to insert into {{ fields.find(field => field.key === focused)?.label.toLowerCase() }}</span>
+          Placeholders
+          <span class="hint"
+            >· click to insert into
+            {{
+              fields.find(field => field.key === focused)?.label.toLowerCase()
+            }}</span
+          >
         </span>
         <div class="chips">
           <UiTooltip
@@ -181,7 +197,11 @@ function reset() {
               class="swatch custom"
               :class="{ selected: !swatches.includes(model.color) }"
             >
-              <input v-model="model.color" type="color" aria-label="Custom colour" />
+              <input
+                v-model="model.color"
+                type="color"
+                aria-label="Custom colour"
+              />
             </label>
             <input
               v-model="hex"
@@ -214,7 +234,9 @@ function reset() {
       :name="user?.name || user?.username || 'You'"
     />
 
-    <button type="button" class="reset" @click="reset">Reset to defaults</button>
+    <button type="button" class="reset" @click="reset">
+      Reset to defaults
+    </button>
   </div>
 </template>
 <style lang="stylus" scoped>

@@ -13,7 +13,7 @@
         divsStyles[i - 1],
       ]"
     >
-      <div class="div-after" v-bind:style="[spinnerStyle]"></div>
+      <div class="div-after" :style="[spinnerStyle]"></div>
     </div>
   </div>
 </template>
