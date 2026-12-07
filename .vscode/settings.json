@@ -1,0 +1,6 @@
+{
+  "editor.codeActionsOnSave": {
+    "source.fixAll.eslint": "always"
+  },
+  "js/ts.preferences.importModuleSpecifier": "non-relative"
+}
