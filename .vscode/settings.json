@@ -2,5 +2,7 @@
   "editor.codeActionsOnSave": {
     "source.fixAll.eslint": "always"
   },
-  "js/ts.preferences.importModuleSpecifier": "non-relative"
+  "js/ts.preferences.importModuleSpecifier": "non-relative",
+  // TypeScript 7 (native preview) can't load the Vue TS plugin that powers .vue IntelliSense
+  "js/ts.experimental.useTsgo": false
 }
