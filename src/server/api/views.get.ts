@@ -1,68 +1,88 @@
-import { db } from "~/database";
+import { sql } from "kysely";
+import { db } from "../database";
+
+const MAX_RANGE = 93 * 24 * 60 * 60 * 1000;
+
+function isTimeZone(value: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /**
- * ## Get files by similar filename
+ * ## Views per day
  *
- * Endpoint processes upload record
- * & returns expanded mapped ref object
+ * Aggregates views on a user's uploads between `from` (inclusive) and `to`
+ * (exclusive), grouped by calendar day in the `tz` time zone. Users can see
+ * their own statistics, administrators everyone's.
  */
-export default defineEventHandler<
-  GetViewsRequest,
-  Promise<GetViewsResponse>
->(async event => {
-  const { lte, gte, lt, gt, username } = getQuery(event);
+export default defineEventHandler(async (event): Promise<ViewsResponse> => {
+  const user = await requireUser(event);
+  const query = getQuery(event);
 
-  const session = await validate(event);
+  const from = new Date(String(query.from));
+  const to = new Date(String(query.to));
+  const tz =
+    typeof query.tz === "string" && isTimeZone(query.tz) ? query.tz : "UTC";
 
-  if (session === undefined)
+  if (
+    Number.isNaN(from.getTime()) ||
+    Number.isNaN(to.getTime()) ||
+    to <= from ||
+    to.getTime() - from.getTime() > MAX_RANGE
+  )
     throw createError({
-      statusCode: 401,
-      statusMessage: "Unauthorized",
-      message: "Invalid credentials.",
+      statusCode: 400,
+      statusMessage: "Bad Request",
+      message: "Provide a valid `from`/`to` range of at most 93 days.",
     });
 
-  let user:
-    | {
-        id: number;
-      }
-    | undefined = {
-    id: session.userId,
-  };
+  let authorId = user.id;
 
-  // Find either profile user or the given user
-  if (username) {
-    user = await db
-      .selectFrom("auth_key")
-      .where("username", "=", username)
-      .select("user_id as id")
+  if (typeof query.username === "string" && query.username !== user.username) {
+    if (!isAdmin(user))
+      throw createError({
+        statusCode: 403,
+        statusMessage: "Forbidden",
+        message: "You can only view your own statistics.",
+      });
+
+    const target = await db
+      .selectFrom("user")
+      .select("id")
+      .where("username", "=", query.username.toLowerCase())
       .executeTakeFirst();
+
+    if (!target)
+      throw createError({
+        statusCode: 404,
+        statusMessage: "Not Found",
+        message: "User not found.",
+      });
+
+    authorId = target.id;
   }
 
-  if (user === undefined)
-    throw createError({
-      statusCode: 404,
-      statusMessage: "Not Found",
-      message: "User not found.",
-    });
+  const day = sql<string>`to_char(view.created_at at time zone ${tz}, 'YYYY-MM-DD')`;
 
-  let query = db
+  const days = await db
     .selectFrom("view")
-    .select(["created_at", "id", "upload_id"])
-    .where(
-      qb =>
-        qb
-          .selectFrom("upload")
-          .select("upload.author_id")
-          .whereRef("upload.id", "=", "view.upload_id")
-          .limit(1),
-      "=",
-      user.id,
-    );
+    .innerJoin("upload", "upload.id", "view.upload_id")
+    .select(eb => [day.as("date"), eb.fn.countAll<number>().as("views")])
+    .where("upload.author_id", "=", authorId)
+    .where("view.created_at", ">=", from)
+    .where("view.created_at", "<", to)
+    // By position: the time zone is bound as a parameter, so repeating the
+    // expression would not be recognised as the same grouping key
+    .groupBy(sql`1`)
+    .orderBy(sql`1`)
+    .execute();
 
-  if (lte) query = query.where("created_at", "<=", new Date(lte));
-  if (gte) query = query.where("created_at", ">=", new Date(gte));
-  if (lt) query = query.where("created_at", "<", new Date(lt));
-  if (gt) query = query.where("created_at", ">", new Date(gt));
-
-  return query.execute();
+  return {
+    days,
+    total: days.reduce((sum, { views }) => sum + views, 0),
+  };
 });

@@ -1,85 +1,40 @@
-import { db } from "~/database";
+import { db } from "../database";
 
 /**
- * ## Get file by filename
+ * ## Get upload by slug
  *
- * Endpoint processes Upload record
- * asynchronously updates the view count
- * & returns expanded ref object
+ * Public, powers the shareable media page. Every request counts as a view.
+ * The original file name is only revealed to the author & administrators.
  */
-export default defineEventHandler<
-  GetFileRequest,
-  Promise<GetFileResponse>
->(async event => {
+export default defineEventHandler(async (event): Promise<UploadItem> => {
   const { filename } = getQuery(event);
 
-  if (!filename)
+  if (typeof filename !== "string" || !filename)
     throw createError({
       statusCode: 400,
       statusMessage: "Bad Request",
       message: "Missing required parameter - filename.",
     });
 
-  const upload = await db
-    .selectFrom("upload")
-    .where("filename", "=", filename)
-    .select(({ selectFrom, fn }) => [
-      "id",
-      "author_id",
-      "filename",
-      "mimetype",
-      "extension",
-      "created_at",
-      "type",
-      selectFrom("view")
-        .whereRef("upload_id", "=", "upload.id")
-        .select(({ fn }) => fn.count<number>("id").as("views"))
-        .as("views"),
-    ])
+  const row = await selectUploads()
+    .where("upload.filename", "=", filename)
     .executeTakeFirst();
 
-  if (!upload)
+  if (!row)
     throw createError({
       statusCode: 404,
       statusMessage: "Not Found",
       message: "File not found.",
     });
 
-  const author = await db
-    .selectFrom("auth_user")
-    .where("id", "=", upload?.author_id)
-    .select(({ selectFrom }) => [
-      "id",
-      "nickname",
-      "avatar_url",
-      selectFrom("auth_key")
-        .whereRef("auth_key.user_id", "=", "auth_user.id")
-        .select("username")
-        .as("username"),
-    ])
-    .executeTakeFirst();
+  // Awaited so the next request sees it; counting must never fail the request
+  await db
+    .insertInto("view")
+    .values({ upload_id: row.id })
+    .execute()
+    .catch(error => console.error("Failed to record view", error));
 
-  if (!author)
-    throw createError({
-      statusCode: 404,
-      statusMessage: "Not Found",
-      message: "File not found.",
-    });
-
-  increaseViewCount(upload.id);
-
-  return {
-    id: upload.id,
-    filename: upload.filename,
-    mimetype: upload.mimetype,
-    extension: upload.extension,
-    created_at: upload.created_at,
-    type: upload.type,
-    views: upload.views ?? 0,
-    author: {
-      avatar_url: author.avatar_url,
-      nickname: author.nickname,
-      username: author.username as string,
-    },
-  };
+  const session = await getAuthSession(event);
+  const upload = toUploadItem(row, session?.user);
+  return { ...upload, views: upload.views + 1 };
 });

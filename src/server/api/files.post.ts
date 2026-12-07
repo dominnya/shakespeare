@@ -1,125 +1,83 @@
-import { ShorteningType } from "@/server/libs/constants";
-import { db } from "~/database";
-
 /**
- * ## File upload endpoint.
+ * ## File upload endpoint
  *
- * Algorithm divided into 4 parts: `validation`, `upload`, `initialization`, `creation`.
+ * ShareX-compatible: authenticate with an API key in the `Authorization`
+ * header (or the browser session), send the file as `multipart/form-data`.
  *
- * - `validation` - Validate if file is valid & user provides correct credentials.
- * API key is indexed, so it shouldn't be slow.
- * - `upload` - Upload process to S3 / Local storage. Is the fastest part as it is asynchronous.
- * - `initialization` - Await the upload instance, then retrieve all needed data for record creation.
- * - `creation` - Create record in database - SQL-only.
- * Can't be done asynchronously because of `initialization` data needed.
+ * Query parameters:
+ * - `type` — slug style: `classic` (default), `numbers` or `pronounceable`
+ * - `length` — slug length, 3–32 (default 4)
+ * - `embed`, `embed_*` — link preview settings, see `shared/utils/embed.ts`
  *
- * @returns {Promise<string>} Link to the file that ShareX needs, won't return any objects or something else.
+ * @returns {string} Plain-text link to the upload, which is what ShareX reads.
  */
-export default defineEventHandler<
-  CreateFileRequest,
-  Promise<CreateFileResponse>
->(async event => {
-  const { type, length } = getQuery(event);
-  // Checkout cuid API key, authorization header key for every user
-  const apikey = getHeader(event, "authorization");
+export default defineEventHandler(async event => {
+  const authorId = await requireUploader(event);
+  const query = getQuery(event);
 
-  if (apikey === undefined)
-    throw createError({
-      statusCode: 401,
-      statusMessage: "Unauthorized",
-      message: "Invalid credentials.",
-    });
-
-  const user = await db
-    .selectFrom("auth_user")
-    .where("api_key", "=", apikey)
-    .select("id")
-    .executeTakeFirst();
-
-  if (user === undefined)
-    throw createError({
-      statusCode: 401,
-      statusMessage: "Unauthorized",
-      message: "Invalid credentials.",
-    });
-
-  const contentType = getRequestHeader(event, "content-type");
-
-  if (!contentType?.includes("multipart/form-data"))
-    throw createError({
-      statusCode: 400,
-      statusMessage: "Bad Request",
-      message: "Non multipart/form-data not allowed.",
-    });
-
-  // Enum type of shortening
-  const shorteningType: ShorteningType = ShorteningType.Classic;
-
-  const types = {
-    classic: ShorteningType.Classic,
-    numbers: ShorteningType.Numbers,
-    pronounceable: ShorteningType.Pronounceable,
-  };
-
-  // Define custom filename with custom settings
-  let filename = shortener(
-    (type && types[type]) ?? shorteningType,
-    +(length ?? 4),
+  const slugType: SlugType =
+    query.type === "numbers" || query.type === "pronounceable"
+      ? query.type
+      : "classic";
+  const slugLength = Math.min(
+    Math.max(
+      Number.parseInt(String(query.length ?? 4), 10) || 4,
+      SLUG_MIN_LENGTH,
+    ),
+    SLUG_MAX_LENGTH,
   );
 
-  if (!filename)
+  if (!getRequestHeader(event, "content-type")?.includes("multipart/form-data"))
     throw createError({
       statusCode: 400,
       statusMessage: "Bad Request",
-      message: "Invalid filename.",
+      message: "Send the file as multipart/form-data.",
     });
 
-  try {
-    for (let i = 0; i < 5; i++) {
-      const value = await db
-        .selectFrom("upload")
-        .where("filename", "=", filename)
-        .select("id")
-        .executeTakeFirst();
-      if (value !== undefined) {
-        filename = shortener(
-          (type && types[type]) ?? shorteningType,
-          +(length ?? 4),
-        );
-      } else {
-        break;
-      }
+  const limit = maxUploadSize();
+  const tooLarge = createError({
+    statusCode: 413,
+    statusMessage: "Payload Too Large",
+    message: `Files can be at most ${formatBytes(limit)}.`,
+  });
 
-      if (i === 4) {
-        throw new FileError(FileErrorMessage.FileAlreadyExists);
-      }
-    }
+  // Reject early instead of buffering an oversized body. The allowance
+  // covers multipart boundaries & headers.
+  const contentLength = Number(getRequestHeader(event, "content-length"));
+  if (contentLength > limit + 64 * 1024) throw tooLarge;
 
-    await streamFilesToSimpleStorage(event, filename, user.id);
-  } catch (error) {
-    if (
-      error instanceof FileError &&
-      error.message === FileErrorMessage.FileAlreadyExists
-    ) {
-      throw createError({
-        statusCode: 409,
-        statusMessage: "Conflict",
-        message:
-          "File name already exists in the database, reupload it via the client!",
-      });
-    } else {
-      console.error(error);
-      throw createError({
-        statusCode: 500,
-        statusMessage: "Internal Server Error",
-        message:
-          "An unknown error has occured. Please consider checking console output for more information.",
-      });
-    }
-  }
+  const form = await readFormData(event).catch(() => {
+    throw createError({
+      statusCode: 400,
+      statusMessage: "Bad Request",
+      message: "Malformed form data.",
+    });
+  });
 
-  // ShareX needs a link to the file
-  return `${getRequestProtocol(event)}://${getRequestHost(
-    event,
-  )}/${filename}`;
+  // ShareX lets users pick the field name, so take the first file
+  // (h3 types form values as strings, Bun yields File instances)
+  const file = ([...form.values()] as unknown[]).find(
+    (value): value is File => value instanceof File,
+  );
+
+  if (!file || file.size === 0)
+    throw createError({
+      statusCode: 400,
+      statusMessage: "Bad Request",
+      message: "No file found in the form data.",
+    });
+
+  if (file.size > limit) throw tooLarge;
+
+  const slug = await storeUpload({
+    file,
+    authorId,
+    slugType,
+    slugLength,
+    embed: embedFromParams(query),
+  });
+
+  setResponseStatus(event, 201);
+  setResponseHeader(event, "content-type", "text/plain; charset=utf-8");
+  return `${publicOrigin(event)}/${slug}`;
 });
