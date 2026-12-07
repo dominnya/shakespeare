@@ -2,19 +2,14 @@ import { type Kysely, sql } from "kysely";
 
 // biome-ignore lint/suspicious/noExplicitAny: unknown database
 export async function up(db: Kysely<any>): Promise<void> {
-  await db.schema
-    .createType("role")
-    .asEnum(["USER", "ADMIN"])
-    .execute();
+  await db.schema.createType("role").asEnum(["USER", "ADMIN"]).execute();
 
   await db.schema
     .createTable("auth_user")
     .addColumn("id", "serial", col => col.primaryKey())
     .addColumn("nickname", "text")
     .addColumn("avatar_url", "text")
-    .addColumn("role", sql`role`, col =>
-      col.notNull().defaultTo("USER"),
-    )
+    .addColumn("role", sql`role`, col => col.notNull().defaultTo("USER"))
     .addColumn("api_key", "text", col =>
       col.unique().notNull().defaultTo(sql`gen_random_uuid()`),
     )
@@ -34,9 +29,7 @@ export async function up(db: Kysely<any>): Promise<void> {
       col.references("auth_user.id").onDelete("cascade").notNull(),
     )
     .addColumn("hashed_password", "text", col => col.notNull())
-    .addColumn("primary_key", "boolean", col =>
-      col.notNull().defaultTo(true),
-    )
+    .addColumn("primary_key", "boolean", col => col.notNull().defaultTo(true))
     .execute();
 
   await db.schema

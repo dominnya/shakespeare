@@ -1,0 +1,11 @@
+import type { Migration } from "kysely/migration";
+import * as initial from "./2024-07-20.initial";
+import * as betterAuth from "./2026-11-30.better-auth";
+import * as uploadMetadata from "./2026-12-01.upload-metadata";
+
+/** Every migration, keyed by name. Names sort in execution order. */
+export const migrations: Record<string, Migration> = {
+  "2024-07-20.initial": initial,
+  "2026-11-30.better-auth": betterAuth,
+  "2026-12-01.upload-metadata": uploadMetadata,
+};

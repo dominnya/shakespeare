@@ -1,0 +1,5 @@
+{
+  "dialect": "postgres",
+  "outFile": "src/server/database/schema.ts",
+  "typeMapping": { "int8": "number" }
+}
