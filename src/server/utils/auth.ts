@@ -1,221 +1,203 @@
+import { timingSafeEqual } from "node:crypto";
+import { apiKey } from "@better-auth/api-key";
+import { betterAuth } from "better-auth";
+import { APIError, createAuthMiddleware } from "better-auth/api";
+import { admin, username } from "better-auth/plugins";
 import type { H3Event } from "h3";
+import { db } from "../database";
 
-import { db } from "@/database";
-import type { Role } from "kysely-codegen";
+/**
+ * Accounts migrated from the pre-Better Auth schema carry unsalted SHA-256
+ * hashes. They are accepted once and re-hashed with argon2id on sign-in.
+ */
+export const LEGACY_PASSWORD_PREFIX = "legacy-sha256$";
 
-export enum AuthErrorMessage {
-  InvalidCredentials = "Invalid username or password",
-  InvalidId = "Invalid user ID",
-  InternalError = "Internal error",
-  UsernameTaken = "Username is already taken",
+function sha256Hex(value: string): string {
+  return new Bun.CryptoHasher("sha256").update(value).digest("hex");
 }
 
-export class AuthError extends Error {
-  constructor(message: AuthErrorMessage) {
-    super(message);
-    this.name = "AuthError";
-  }
-}
-
-export interface Session {
-  sessionId: string;
-  userId: number;
-  expiresAt: Date;
-}
-
-export async function validate(
-  event: H3Event,
-): Promise<Session | undefined> {
-  const sessionId = getCookie(event, "session");
-  if (!sessionId) return;
-
-  const session = await db
-    .selectFrom("auth_session")
-    .where("id", "=", sessionId)
-    .where("expires_at", ">", new Date())
-    .selectAll()
-    .executeTakeFirst();
-  if (!session) return;
-
-  return {
-    sessionId: session.id,
-    userId: session.user_id,
-    expiresAt: session.expires_at,
-  };
-}
-
-export async function login(
-  username: string,
-  password: string,
-): Promise<Session> {
-  const passwordHash = await hash(password);
-
-  const record = await db
-    .selectFrom("auth_key")
-    .where("username", "=", username)
-    .where("hashed_password", "=", passwordHash)
-    .selectAll()
-    .executeTakeFirst();
-
-  if (!record)
-    throw new AuthError(AuthErrorMessage.InvalidCredentials);
-
-  return createSession(record.user_id);
-}
-
-interface NewUser {
-  username: string;
-  password: string;
-  nickname?: string;
-  avatar_url?: string;
-  role?: Role;
-}
-
-interface RegisteredUser {
-  userId: number;
-  apiKey: string;
-}
-
-export async function register(
-  payload: NewUser,
-): Promise<RegisteredUser> {
-  const passwordHash = await hash(payload.password);
-
-  const result = await db
-    .insertInto("auth_user")
-    .values({
-      nickname: payload.nickname,
-      avatar_url: payload.avatar_url,
-      role: payload.role,
-    })
-    .returning(["id", "api_key"])
-    .executeTakeFirst();
-
-  if (result === undefined)
-    throw new AuthError(AuthErrorMessage.InternalError);
-
-  const usernameIsTaken = await db
-    .selectFrom("auth_key")
-    .where("username", "=", payload.username)
-    .select("id")
-    .executeTakeFirst()
-    .then(r => r !== undefined)
-    .catch(() => false);
-
-  if (usernameIsTaken)
-    throw new AuthError(AuthErrorMessage.UsernameTaken);
-
-  const key = await db
-    .insertInto("auth_key")
-    .values({
-      user_id: result.id,
-      username: payload.username,
-      hashed_password: passwordHash,
-    })
-    .returning("id")
-    .execute();
-
-  if (key === undefined)
-    throw new AuthError(AuthErrorMessage.InternalError);
-
-  return { userId: result.id, apiKey: result.api_key };
+function verifyLegacyPassword(hash: string, password: string): boolean {
+  const expected = Buffer.from(hash.slice(LEGACY_PASSWORD_PREFIX.length));
+  const actual = Buffer.from(sha256Hex(password));
+  return expected.length === actual.length && timingSafeEqual(expected, actual);
 }
 
 export async function usersExist(): Promise<boolean> {
-  return db
-    .selectFrom("auth_user")
-    .executeTakeFirst()
-    .then(r => r !== undefined)
-    .catch(() => false);
-}
-
-export async function deleteUser(userId: number) {
-  await db
-    .deleteFrom("auth_key")
-    .where("user_id", "=", userId)
-    .execute();
-  await db
-    .deleteFrom("auth_session")
-    .where("user_id", "=", userId)
-    .execute();
-  await db.deleteFrom("auth_user").where("id", "=", userId).execute();
-}
-
-interface UpdatedUser {
-  nickname?: string;
-  avatar_url?: string;
-  role?: Role;
-}
-
-export async function updateUser(
-  userId: number,
-  { nickname, avatar_url, role }: UpdatedUser,
-) {
-  const result = await db
-    .updateTable("auth_user")
-    .set({
-      nickname,
-      avatar_url,
-      role,
-    })
-    .where("id", "=", userId)
+  const row = await db
+    .selectFrom("user")
+    .select("id")
+    .limit(1)
     .executeTakeFirst();
-
-  if (result.numUpdatedRows === BigInt(0))
-    throw new AuthError(AuthErrorMessage.InvalidId);
+  return row !== undefined;
 }
 
-export async function createSession(
-  userId: number,
-): Promise<Session> {
-  const expiresAt = new Date();
-  expiresAt.setMonth(expiresAt.getMonth() + 1);
+export const auth = betterAuth({
+  appName: "Shakespeare",
+  database: { db, type: "postgres" },
+  telemetry: { enabled: false },
 
-  const result = await db
-    .insertInto("auth_session")
-    .values({
-      user_id: userId,
-      expires_at: expiresAt,
-    })
-    .returning("id")
-    .executeTakeFirst();
+  emailAndPassword: {
+    enabled: true,
+    minPasswordLength: 8,
+    maxPasswordLength: 256,
+    password: {
+      // Native argon2id instead of the pure-JS scrypt default
+      hash: password => Bun.password.hash(password),
+      verify: async ({ hash, password }) =>
+        hash.startsWith(LEGACY_PASSWORD_PREFIX)
+          ? verifyLegacyPassword(hash, password)
+          : Bun.password.verify(password, hash),
+    },
+  },
 
-  if (result === undefined)
-    throw new AuthError(AuthErrorMessage.InternalError);
+  session: {
+    expiresIn: 60 * 60 * 24 * 30,
+    updateAge: 60 * 60 * 24,
+  },
 
-  return {
-    sessionId: result.id,
-    userId,
-    expiresAt,
-  };
+  rateLimit: {
+    // Also enforced in development so the behaviour can be tested
+    enabled: true,
+    customRules: {
+      "/sign-in/username": { window: 60, max: 10 },
+      "/sign-up/email": { window: 60, max: 5 },
+    },
+  },
+
+  plugins: [
+    username({
+      minUsernameLength: 3,
+      maxUsernameLength: 20,
+      // Usernames are lowercased after validation
+      usernameValidator: value => /^[a-zA-Z0-9_]+$/.test(value),
+      displayUsername: false,
+    }),
+    admin(),
+    apiKey({
+      // ShareX sends the key verbatim in the Authorization header
+      apiKeyHeaders: "authorization",
+      defaultPrefix: "shk_",
+      rateLimit: {
+        enabled: true,
+        timeWindow: 60_000,
+        maxRequests: 120,
+      },
+    }),
+  ],
+
+  hooks: {
+    before: createAuthMiddleware(async ctx => {
+      // Public registration only bootstraps the first (admin) account;
+      // afterwards accounts are created from the dashboard.
+      if (ctx.path === "/sign-up/email" && (await usersExist())) {
+        throw new APIError("FORBIDDEN", {
+          message:
+            "Registration is closed. Ask an administrator to create an account for you.",
+        });
+      }
+    }),
+    after: createAuthMiddleware(async ctx => {
+      if (ctx.path !== "/sign-in/username" || !ctx.context.newSession) return;
+
+      // Upgrade legacy password hashes now that the plaintext is known
+      const userId = ctx.context.newSession.user.id;
+      const password = (ctx.body as { password?: string } | undefined)
+        ?.password;
+      if (!password) return;
+
+      const legacy = await db
+        .selectFrom("account")
+        .select("id")
+        .where("userId", "=", userId)
+        .where("providerId", "=", "credential")
+        .where("password", "like", `${LEGACY_PASSWORD_PREFIX}%`)
+        .executeTakeFirst();
+      if (!legacy) return;
+
+      await db
+        .updateTable("account")
+        .set({
+          password: await Bun.password.hash(password),
+          updatedAt: new Date(),
+        })
+        .where("id", "=", legacy.id)
+        .execute();
+    }),
+  },
+
+  databaseHooks: {
+    user: {
+      create: {
+        before: async user => {
+          if (await usersExist()) return;
+          return { data: { ...user, role: "admin" } };
+        },
+      },
+      delete: {
+        before: async user => {
+          // Rows cascade with the user, stored objects have to be removed here
+          const uploads = await db
+            .selectFrom("upload")
+            .select("key")
+            .where("author_id", "=", user.id)
+            .execute();
+          await deleteObjects(uploads.map(upload => upload.key));
+        },
+      },
+    },
+  },
+});
+
+export type AuthSession = typeof auth.$Infer.Session;
+export type AuthUser = AuthSession["user"];
+
+export async function getAuthSession(
+  event: H3Event,
+): Promise<AuthSession | null> {
+  return auth.api.getSession({ headers: event.headers });
 }
 
-export function setSession(event: H3Event, session: Session) {
-  setCookie(event, "session", session.sessionId, {
-    expires: session.expiresAt,
-    sameSite: "strict",
-    secure: true,
-    path: "/",
-  });
+/** Resolves the signed-in user or responds with 401. */
+export async function requireUser(event: H3Event): Promise<AuthUser> {
+  const session = await getAuthSession(event);
+
+  if (!session)
+    throw createError({
+      statusCode: 401,
+      statusMessage: "Unauthorized",
+      message: "You need to sign in first.",
+    });
+
+  return session.user;
 }
 
-export function setApiKey(event: H3Event, apiKey: string) {
-  const expires = new Date();
-  expires.setFullYear(expires.getFullYear() + 1);
-  setCookie(event, "api_key", apiKey, {
-    expires,
-    sameSite: "strict",
-    secure: true,
-    path: "/",
-  });
+/**
+ * Resolves the uploader from a ShareX API key (`Authorization` header),
+ * falling back to the browser session.
+ */
+export async function requireUploader(event: H3Event): Promise<string> {
+  const key = getRequestHeader(event, "authorization")
+    ?.replace(/^Bearer\s+/i, "")
+    .trim();
+
+  if (!key) return (await requireUser(event)).id;
+
+  const result = await auth.api.verifyApiKey({ body: { key } });
+
+  if (!result.valid || !result.key) {
+    const rateLimited = result.error?.code === "RATE_LIMITED";
+    throw createError({
+      statusCode: rateLimited ? 429 : 401,
+      statusMessage: rateLimited ? "Too Many Requests" : "Unauthorized",
+      message: rateLimited
+        ? "API key rate limit exceeded."
+        : "Invalid API key.",
+    });
+  }
+
+  return result.key.referenceId;
 }
 
-async function hash(password: string): Promise<string> {
-  const hashed = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(password),
-  );
-  return Array.from(new Uint8Array(hashed))
-    .map(b => b.toString(16).padStart(2, "0"))
-    .join("");
+export function isAdmin(user: Pick<AuthUser, "role">): boolean {
+  return user.role === "admin";
 }

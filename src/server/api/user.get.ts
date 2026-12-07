@@ -1,55 +1,28 @@
-import { db } from "@/database";
+import { db } from "../database";
 
 /**
- * ## Get user by its username
+ * ## Get user by username
  *
- * Validates the caller user, then returns
- * the user found by the username body parameter
+ * Public profile details, available to signed-in users.
  */
-export default defineEventHandler<
-  GetUserRequest,
-  Promise<GetUserResponse>
->(async event => {
+export default defineEventHandler(async (event): Promise<PublicUser> => {
+  await requireUser(event);
   const { username } = getQuery(event);
 
-  // Validate required data
-  if (!username)
+  if (typeof username !== "string" || !username)
     throw createError({
       statusCode: 400,
       statusMessage: "Bad Request",
-      message: "Missing required key - username.",
-    });
-
-  const caller = await validate(event);
-
-  if (caller === undefined)
-    throw createError({
-      statusCode: 401,
-      statusMessage: "Unauthorized",
-      message: "Invalid credentials.",
+      message: "Missing required parameter - username.",
     });
 
   const user = await db
-    .selectFrom("auth_key")
-    .where("username", "=", username)
-    .select(({ selectFrom }) => [
-      "username",
-      selectFrom("auth_user")
-        .whereRef("auth_key.user_id", "=", "auth_user.id")
-        .select("id")
-        .as("id"),
-      selectFrom("auth_user")
-        .whereRef("auth_key.user_id", "=", "auth_user.id")
-        .select("nickname")
-        .as("nickname"),
-      selectFrom("auth_user")
-        .whereRef("auth_key.user_id", "=", "auth_user.id")
-        .select("avatar_url")
-        .as("avatar_url"),
-    ])
+    .selectFrom("user")
+    .select(["id", "name", "username", "image", "role", "createdAt"])
+    .where("username", "=", username.toLowerCase())
     .executeTakeFirst();
 
-  if (!user)
+  if (!user?.username)
     throw createError({
       statusCode: 404,
       statusMessage: "Not Found",
@@ -57,9 +30,8 @@ export default defineEventHandler<
     });
 
   return {
-    id: user.id as number,
+    ...user,
     username: user.username,
-    nickname: user.nickname ?? null,
-    avatar_url: user.avatar_url ?? null,
+    createdAt: user.createdAt.toISOString(),
   };
 });
