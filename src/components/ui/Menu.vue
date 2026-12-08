@@ -171,7 +171,7 @@ function select(item: MenuItem) {
       color cs-danger
 
     &[data-active]
-      background-color rgba(cs-danger, .12)
+      background-color translucent(cs-danger, 12%)
       color cs-danger
 
       .icon

@@ -21,11 +21,10 @@ onMounted(() => (hydrated.value = true));
 const form = reactive({
   username: "",
   nickname: "",
-  avatarUrl: "",
+  avatar: null as File | null,
   password: "",
   passwordConfirm: "",
 });
-const avatarField = ref<{ input: HTMLInputElement | null } | null>(null);
 
 const usernameTooltip = reactive({ label: "", show: false });
 const passwordTooltip = reactive({ label: "", show: false });
@@ -100,12 +99,9 @@ async function register() {
 
   // The account exists from here on, avatar problems don't undo it
   try {
-    loading.state = "Uploading avatar...";
-    const image = await resolveAvatar(
-      avatarField.value?.input?.files?.[0],
-      form.avatarUrl,
-    );
-    if (image) {
+    if (form.avatar) {
+      loading.state = "Uploading avatar...";
+      const image = await uploadAvatar(form.avatar);
       loading.state = "Assigning avatar...";
       const { error: updateFailure } = await client.updateUser({ image });
       if (updateFailure) throw updateFailure;
@@ -135,6 +131,13 @@ async function closeError() {
     </p>
     <UiForm @submit.prevent="register">
       <UiGroup>
+        <div class="avatar-field">
+          <UiAvatarPicker
+            id="avatar"
+            v-model="form.avatar"
+            :nickname="form.nickname || form.username"
+          />
+        </div>
         <UiTooltip
           :label="usernameTooltip.label"
           :show="usernameTooltip.show"
@@ -161,18 +164,6 @@ async function closeError() {
           label="Nickname"
           autocomplete="nickname"
         />
-        <div class="avatar-field">
-          <UiLabel for="avatar" label="Avatar" />
-          <UiInput
-            id="avatar"
-            ref="avatarField"
-            v-model="form.avatarUrl"
-            field-name="avatar"
-            placeholder="Link to an image..."
-            type="file"
-            accept="image/*"
-          />
-        </div>
       </UiGroup>
       <UiGroup>
         <UiTooltip
@@ -247,8 +238,7 @@ async function closeError() {
 
 .avatar-field
   display flex
-  flex-direction column
-  gap ss-sm-10
+  justify-content center
 
 #submit-footer
   display flex

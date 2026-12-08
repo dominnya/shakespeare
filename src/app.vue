@@ -5,7 +5,7 @@ useHead({
 </script>
 <template>
   <NuxtRouteAnnouncer />
-  <NuxtLoadingIndicator color="#C9C9C9" :height="2" />
+  <NuxtLoadingIndicator color="var(--cs-secondary)" :height="2" />
   <NuxtLayout>
     <NuxtPage />
   </NuxtLayout>

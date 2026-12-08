@@ -62,31 +62,34 @@ const counts = computed(() => {
   return days.map(day => byDate.get(toDateKey(day)) ?? 0);
 });
 
+// The canvas can't read CSS variables, so it's drawn with the palette itself
+const { palette } = useTheme();
+
 const chartData = computed(() => ({
   labels: weekDays,
   datasets: [
     {
       label: "Views",
       data: counts.value,
-      borderColor: "#C9C9C9",
+      borderColor: palette.value.secondary,
       pointRadius: 0,
       pointHoverRadius: 4,
-      pointHoverBackgroundColor: "#FFFFFF",
+      pointHoverBackgroundColor: palette.value.primary,
       tension: 0.3,
     },
   ],
 }));
 
-const options: ChartOptions<"line"> = {
+const options = computed<ChartOptions<"line">>(() => ({
   responsive: true,
   maintainAspectRatio: false,
   layout: { autoPadding: false },
   interaction: { mode: "index", intersect: false },
   plugins: {
     tooltip: {
-      backgroundColor: "#151515",
-      titleColor: "#FFFFFF",
-      bodyColor: "#C9C9C9",
+      backgroundColor: palette.value.overlay,
+      titleColor: palette.value.primary,
+      bodyColor: palette.value.secondary,
       displayColors: false,
       padding: 10,
     },
@@ -99,7 +102,7 @@ const options: ChartOptions<"line"> = {
         color: context =>
           context.index === 0 || context.index === weekDays.length - 1
             ? "transparent"
-            : "#383838",
+            : palette.value.outline,
         drawTicks: false,
       },
       border: { display: false },
@@ -112,13 +115,13 @@ const options: ChartOptions<"line"> = {
         color: context =>
           context.index === (context.chart.scales.y?.ticks.length ?? 0) - 1
             ? "transparent"
-            : "#383838",
+            : palette.value.outline,
         drawTicks: false,
       },
       border: { display: false },
     },
   },
-};
+}));
 </script>
 <template>
   <section class="chart" aria-label="Views this week">

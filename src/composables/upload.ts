@@ -172,27 +172,9 @@ export function rawPath(url: string): string {
   return `${new URL(url).pathname}/raw`;
 }
 
-/**
- * Resolves the avatar picked in a file/URL field: uploads a file, or
- * validates a pasted link.
- */
-export async function resolveAvatar(
-  file: File | undefined,
-  url: string,
-): Promise<string | undefined> {
-  if (file?.size) {
-    if (!file.type.startsWith("image/"))
-      throw new Error("The avatar has to be an image.");
-    return rawPath(await uploadFile(file));
-  }
-
-  const link = url.trim();
-  if (!link) return;
-
-  try {
-    const parsed = new URL(link);
-    if (parsed.protocol === "https:" || parsed.protocol === "http:")
-      return parsed.href;
-  } catch {}
-  throw new Error("The avatar link has to be an http(s) URL.");
+/** Uploads a picked avatar image and resolves to the path it's served at. */
+export async function uploadAvatar(file: File): Promise<string> {
+  if (!file.type.startsWith("image/"))
+    throw new Error("The avatar has to be an image.");
+  return rawPath(await uploadFile(file));
 }

@@ -10,50 +10,16 @@ useHead({
   title: "Upload",
 });
 
-interface Item {
-  id: number;
-  name: string;
-  size: number;
-  progress: number;
-  status: "uploading" | "done" | "error";
-  url?: string;
-  path?: string;
-  error?: string;
-  copied?: boolean;
-}
-
 // Same link style & preview settings as the ShareX config
 const { params: uploadParams } = useUploaderSettings();
+// Kept outside the page, so uploads go on while browsing elsewhere
+const { items, add } = useUploadQueue();
 
-const items = ref<Item[]>([]);
 const dragging = ref(false);
 const picker = ref<HTMLInputElement | null>(null);
-let nextId = 0;
 
-async function upload(files: Iterable<File>) {
-  // Sequential uploads keep progress meaningful and the server unflooded
-  for (const file of files) {
-    const item = reactive<Item>({
-      id: nextId++,
-      name: file.name || "Pasted file",
-      size: file.size,
-      progress: 0,
-      status: "uploading",
-    });
-    items.value.unshift(item);
-
-    try {
-      item.url = await uploadFile(file, {
-        params: uploadParams.value,
-        onProgress: progress => (item.progress = progress),
-      });
-      item.path = new URL(item.url).pathname;
-      item.status = "done";
-    } catch (cause) {
-      item.error = errorMessage(cause);
-      item.status = "error";
-    }
-  }
+function upload(files: Iterable<File>) {
+  add(files, uploadParams.value);
 }
 
 function onPick(event: Event) {
@@ -75,7 +41,7 @@ function onPaste(event: ClipboardEvent) {
 onMounted(() => window.addEventListener("paste", onPaste));
 onBeforeUnmount(() => window.removeEventListener("paste", onPaste));
 
-async function copy(item: Item) {
+async function copy(item: QueuedUpload) {
   if (!item.url) return;
   await navigator.clipboard.writeText(item.url);
   item.copied = true;
@@ -104,7 +70,10 @@ async function copy(item: Item) {
         <div class="meta">
           <span class="name">{{ item.name }}</span>
           <span class="details">
-            <template v-if="item.status === 'uploading'">
+            <template v-if="item.status === 'queued'">
+              Queued · {{ formatBytes(item.size) }}
+            </template>
+            <template v-else-if="item.status === 'uploading'">
               {{ Math.round(item.progress * 100) }}% of
               {{ formatBytes(item.size) }}
             </template>
@@ -116,7 +85,10 @@ async function copy(item: Item) {
               {{ item.url }}
             </NuxtLink>
           </span>
-          <div v-if="item.status === 'uploading'" class="bar">
+          <div
+            v-if="item.status === 'uploading' || item.status === 'queued'"
+            class="bar"
+          >
             <div class="fill" :style="{ width: `${item.progress * 100}%` }" />
           </div>
         </div>
@@ -134,8 +106,8 @@ async function copy(item: Item) {
 
     <p class="sharex">
       Link style and chat previews follow your
-      <NuxtLink to="/settings" class="link">uploader settings</NuxtLink>, where
-      you can also download a ShareX config.
+      <NuxtLink to="/settings/sharex" class="link">uploader settings</NuxtLink>,
+      where you can also download a ShareX config.
     </p>
   </div>
 </template>

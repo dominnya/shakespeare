@@ -64,6 +64,25 @@ const viewports = {
   mobile: { width: 390, height: 844 },
 };
 
+function check(condition: unknown, message: string) {
+  if (!condition) problems.push(`[check] ${message}`);
+}
+
+const generator = await browser.newPage();
+let hue = 0;
+
+/** Colourful, labelled test image of the given size. */
+async function picture(_page: Page, width: number, height: number) {
+  hue = (hue + 67) % 360;
+  await generator.setViewportSize({ width, height });
+  await generator.setContent(
+    `<body style="margin:0;height:100vh;display:grid;place-items:center;
+      background:linear-gradient(135deg,hsl(${hue} 70% 55%),hsl(${hue + 50} 70% 30%));
+      color:white;font:600 28px system-ui">${width}×${height}</body>`,
+  );
+  return generator.screenshot({ type: "png" });
+}
+
 // A fresh instance is set up through the registration page first
 const setup = await fetch(`${baseURL}/api/setup`).then(r => r.json());
 if (setup.needsSetup) {
@@ -90,28 +109,30 @@ if (setup.needsSetup) {
 
   await page.fill("input[name=username]", username);
   await page.fill("input[name=nickname]", "Shakespeare Admin");
+
+  // Avatars are picked as files (no links) and preview before saving
+  check(
+    !(await page.$("input[name=avatarUrl]")),
+    "avatars can't be set by link",
+  );
+  await page.setInputFiles("input[name=avatar]", {
+    name: "avatar.png",
+    mimeType: "image/png",
+    buffer: await picture(page, 96, 96),
+  });
+  check(
+    (await page.getAttribute(".avatar-picker img", "src"))?.startsWith("blob:"),
+    "picked avatar previews on registration",
+  );
+  await shoot(page, "desktop-register-avatar");
+
   await page.click("button[type=submit]");
   await page.waitForURL(url => url.pathname === "/", { timeout: 15_000 });
-  await context.close();
-}
-
-function check(condition: unknown, message: string) {
-  if (!condition) problems.push(`[check] ${message}`);
-}
-
-const generator = await browser.newPage();
-let hue = 0;
-
-/** Colourful, labelled test image of the given size. */
-async function picture(_page: Page, width: number, height: number) {
-  hue = (hue + 67) % 360;
-  await generator.setViewportSize({ width, height });
-  await generator.setContent(
-    `<body style="margin:0;height:100vh;display:grid;place-items:center;
-      background:linear-gradient(135deg,hsl(${hue} 70% 55%),hsl(${hue + 50} 70% 30%));
-      color:white;font:600 28px system-ui">${width}×${height}</body>`,
+  check(
+    (await page.getAttribute("#toolbar .profile img", "src"))?.endsWith("/raw"),
+    "the picked avatar is the account's avatar",
   );
-  return generator.screenshot({ type: "png" });
+  await context.close();
 }
 
 const longXlsxName =
@@ -139,6 +160,10 @@ for (const [device, viewport] of Object.entries(viewports)) {
     // Mixed uploads: wide, tall & square images, a long-named spreadsheet, text
     await page.goto("/upload");
     await page.waitForLoadState("networkidle");
+    check(
+      (await page.getAttribute(".sharex .link", "href")) === "/settings/sharex",
+      "the upload page links to the ShareX settings",
+    );
     const files = [
       {
         name: "wide.png",
@@ -183,8 +208,110 @@ for (const [device, viewport] of Object.entries(viewports)) {
     fileCardPath =
       uploaded.find(item => item.name === longXlsxName)?.path ?? "";
 
-    // ShareX creator: custom selects, embed editor and preview
+    // A slow upload: its progress shows beside the Upload icon, closing the
+    // tab asks first, and it carries on while browsing other pages
+    const network = await page.context().newCDPSession(page);
+    const throttle = (uploadThroughput: number) =>
+      network.send("Network.emulateNetworkConditions", {
+        offline: false,
+        latency: 0,
+        downloadThroughput: -1,
+        uploadThroughput,
+      });
+    await throttle(3 * 1024 * 1024);
+    await page.setInputFiles("input[type=file]", [
+      {
+        name: "background.bin",
+        mimeType: "application/octet-stream",
+        buffer: Buffer.alloc(20 * 1024 * 1024, 7),
+      },
+    ]);
+    await page.waitForSelector("#toolbar .upload-progress");
+
+    // Chrome only asks about leaving pages the user interacted with
+    await page.locator(".upload").click({ position: { x: 5, y: 5 } });
+    const leaving = page.waitForEvent("dialog");
+    await page.close({ runBeforeUnload: true });
+    const prompt = await leaving;
+    check(
+      prompt.type() === "beforeunload",
+      "closing the tab mid-upload asks first",
+    );
+    await prompt.dismiss();
+
+    await page.click("#toolbar a[href='/search']");
+    await page.waitForURL(url => url.pathname === "/search");
+    check(
+      await page.$("#toolbar .upload-progress"),
+      "upload progress stays in the navbar on other pages",
+    );
+    await page.click("#toolbar a[href='/upload']");
+    await page.waitForFunction(
+      count => document.querySelectorAll(".item .link").length === count,
+      files.length + 1,
+      { timeout: 60_000 },
+    );
+    check(
+      (await page.textContent(".item .name")) === "background.bin",
+      "the background upload is listed on return",
+    );
+    await page.waitForSelector("#toolbar .upload-progress", {
+      state: "detached",
+    });
+    await throttle(-1);
+
+    // Settings: the avatar sits above the tabs and applies once picked
     await page.goto("/settings");
+    await page.waitForLoadState("networkidle");
+    check(
+      await page.evaluate(() => {
+        const picker = document.querySelector(".avatar-picker");
+        const tabs = document.querySelector(".tabs");
+        const nickname = document.querySelector("input[name=name]");
+        const follows = (a: Element | null, b: Element | null) =>
+          !!a &&
+          !!b &&
+          !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+        return follows(picker, tabs) && follows(tabs, nickname);
+      }),
+      "avatar, then tabs, then the account settings",
+    );
+    check(
+      (await page.getAttribute(".tabs .current", "aria-current")) === "page",
+      "the account tab is current on /settings",
+    );
+    const savedAvatar = await page.getAttribute(".avatar-picker img", "src");
+    await page.setInputFiles("input[name=avatar]", {
+      name: "new-avatar.png",
+      mimeType: "image/png",
+      buffer: await picture(page, 80, 80),
+    });
+    await page.waitForFunction(previous => {
+      const src = document
+        .querySelector(".avatar-picker img")
+        ?.getAttribute("src");
+      return !!src && !src.startsWith("blob:") && src !== previous;
+    }, savedAvatar);
+    await page.waitForSelector(".toast:has-text('Avatar updated')");
+    check(
+      (await page.getAttribute("#toolbar .profile img", "src")) ===
+        (await page.getAttribute(".avatar-picker img", "src")),
+      "the navbar shows the new avatar",
+    );
+    await shoot(page, "desktop-settings-avatar");
+
+    await page.fill("input[name=name]", "Shakespeare Admin");
+    await page.click("button:has-text('Save profile')");
+    // Closed overlays fade out but stay in the page
+    const saved = ".overlay.show [aria-label='Profile saved']";
+    await page.waitForSelector(saved);
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(saved, { state: "detached" });
+
+    // ShareX creator: custom selects, embed editor and preview
+    await page.click(".tabs a:has-text('ShareX')");
+    await page.waitForURL(url => url.pathname === "/settings/sharex");
+    await page.waitForSelector("#slug-type");
     await page.waitForLoadState("networkidle");
 
     await page.click("#slug-type");
@@ -299,12 +426,108 @@ for (const [device, viewport] of Object.entries(viewports)) {
       typeof oembed.author_name === "string" && oembed.author_name,
       "oEmbed author",
     );
+
+    // Interface: themes apply at once, survive reloads, render server-side
+    await page.click(".tabs a:has-text('Interface')");
+    await page.waitForURL(url => url.pathname === "/settings/interface");
+    const background = () =>
+      page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    const defaultBackground = await background();
+    await page.click(".theme:has-text('Moss')");
+    check(
+      (await background()) === "rgb(39, 44, 38)",
+      "picking a preset applies it",
+    );
+    await shoot(page, "desktop-settings-interface");
+    await page.reload();
+    check(
+      (await background()) === "rgb(39, 44, 38)",
+      "the theme survives a reload",
+    );
+    const cookies = await context.cookies();
+    check(
+      cookies.find(cookie => cookie.name === "theme")?.value === "moss",
+      "the theme is kept in a cookie",
+    );
+    const themed = await fetch(`${baseURL}/settings/interface`, {
+      headers: {
+        cookie: cookies
+          .map(cookie => `${cookie.name}=${cookie.value}`)
+          .join("; "),
+      },
+    }).then(response => response.text());
+    check(
+      themed.includes("--cs-background:#272C26"),
+      "the server renders the picked theme",
+    );
+    check(
+      themed.includes('content="#272C26"'),
+      "theme-color follows the theme",
+    );
+
+    // Custom starts from the theme in use, colours apply as they're picked
+    await page.click(".theme:has-text('Custom')");
+    check(
+      (await background()) === "rgb(39, 44, 38)",
+      "a new custom palette starts from the theme in use",
+    );
+    await page.fill("input[type=color][name=background]", "#202833");
+    check(
+      (await background()) === "rgb(32, 40, 51)",
+      "custom colours apply as they're picked",
+    );
+    await page.click(".chip:has-text('Clay')");
+    check(
+      (await page.inputValue("input[name=background]")) === "#2f2925",
+      "a custom palette can start from a preset",
+    );
+    await shoot(page, "desktop-settings-custom");
+    await page.reload();
+    check(
+      (await background()) === "rgb(47, 41, 37)",
+      "the custom palette survives a reload",
+    );
+
+    // Back to the default for the screenshots that follow
+    await page.click(".theme:has-text('Graphite')");
+    check(
+      (await background()) === defaultBackground,
+      "the default theme comes back",
+    );
+    check(
+      !(await context.cookies()).some(cookie => cookie.name === "theme"),
+      "the default theme needs no cookie",
+    );
   }
 
-  for (const path of ["/", "/search", "/upload", "/settings", "/dashboard"]) {
+  for (const path of [
+    "/",
+    "/search",
+    "/upload",
+    "/settings",
+    "/settings/sharex",
+    "/settings/interface",
+    "/dashboard",
+  ]) {
     await page.goto(path);
     await shoot(page, `${device}-${path.replace(/[/@]/g, "") || "home"}`);
   }
+
+  // Settings shows the avatar exactly where the profile page does
+  await page.goto(`/@${username}`);
+  await page.waitForLoadState("networkidle");
+  const onProfile = await page.locator("#header .avatar").boundingBox();
+  await page.goto("/settings");
+  await page.waitForLoadState("networkidle");
+  const onSettings = await page.locator(".avatar-picker").boundingBox();
+  check(
+    onProfile &&
+      onSettings &&
+      (["x", "y", "width", "height"] as const).every(
+        side => Math.abs(onProfile[side] - onSettings[side]) < 1,
+      ),
+    `avatar lines up between profile and settings on ${device}: ${JSON.stringify({ onProfile, onSettings })}`,
+  );
 
   // Profile grid: both columns should end up about equally tall
   await page.goto(`/@${username}`);

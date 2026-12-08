@@ -10,6 +10,8 @@ import {
 import type { Component } from "vue";
 
 const { user, isAdmin } = useSession();
+const { active: uploading, progress: uploadProgress } = useUploadQueue();
+const uploadPercent = computed(() => Math.round(uploadProgress.value * 100));
 
 interface Link {
   label: string;
@@ -20,7 +22,11 @@ interface Link {
 const links = computed(() => {
   const items: Link[] = [
     { label: "Home", to: "/", icon: PhHouse },
-    { label: "Upload", to: "/upload", icon: PhPaperPlaneTilt },
+    {
+      label: uploading.value ? `Uploading · ${uploadPercent.value}%` : "Upload",
+      to: "/upload",
+      icon: PhPaperPlaneTilt,
+    },
     { label: "Search", to: "/search", icon: PhMagnifyingGlass },
   ];
   if (isAdmin.value)
@@ -33,7 +39,7 @@ const links = computed(() => {
   <nav id="toolbar" aria-label="Main">
     <NuxtLink
       v-for="link in links"
-      :key="link.label"
+      :key="link.to"
       :to="link.to"
       :aria-label="link.label"
       class="link"
@@ -41,6 +47,19 @@ const links = computed(() => {
       <UiTooltip :label="link.label" position="left" class="tooltip">
         <component :is="link.icon" :size="28" class="icon" weight="fill" />
       </UiTooltip>
+      <Transition name="fade">
+        <span
+          v-if="link.to === '/upload' && uploading"
+          class="upload-progress"
+          role="progressbar"
+          aria-label="Upload progress"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          :aria-valuenow="uploadPercent"
+        >
+          <span class="fill" :style="{ height: `${uploadPercent}%` }" />
+        </span>
+      </Transition>
     </NuxtLink>
     <NuxtLink
       v-if="user"
@@ -82,7 +101,7 @@ const links = computed(() => {
     padding-bottom ss-md-16
 
     border-top 1px solid cs-outline
-    background-color rgba(cs-background, .8)
+    background-color translucent(cs-background, 80%)
     backdrop-filter blur(10px)
     z-index 10
     justify-content center
@@ -99,17 +118,18 @@ const links = computed(() => {
     gap ss-md-16
 
 .link
+  position relative
   color cs-dimmed
   text-decoration none
   display flex
 
-  &.router-link-exact-active
+  &.router-link-active
     color cs-primary
 
   &.profile
     opacity .75
 
-    &.router-link-exact-active
+    &.router-link-active
       opacity 1
       outline 2px solid cs-primary
       outline-offset 2px
@@ -121,4 +141,32 @@ const links = computed(() => {
     &:active
       transition opacity 0.1s
       opacity 0.5
+
+// Total progress of the files uploading, filling up beside the Upload icon
+.upload-progress
+  position absolute
+  top 50%
+  left -10px
+  transform translateY(-50%)
+
+  width 3px
+  height 22px
+  border-radius 2px
+  background-color cs-outline
+  overflow hidden
+  pointer-events none
+
+  .fill
+    position absolute
+    bottom 0
+    left 0
+    width 100%
+    background-color cs-primary
+    transition height .3s ease
+
+.fade-enter-active, .fade-leave-active
+  transition opacity .4s ease
+
+.fade-enter-from, .fade-leave-to
+  opacity 0
 </style>

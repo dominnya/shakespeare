@@ -1,13 +1,19 @@
 // cs stays for Color System
+// The palette comes from the active theme (utils/theme.ts), applied as
+// custom properties on <html> so it can change without rebuilding styles
 
-cs-overlay = #151515 // Black
-cs-active-background = #222222 // Active background color
-cs-hover-background = #272727 // Hovered background color
-cs-background = #2A2A2A // Overall background color
-cs-disabled-input = #343434 // Disabled input fill color
-cs-outline = #383838 // Outline color
-cs-dimmed = #9E9E9E // Dimmed text color, that is neither highlighted, nor not secondary
-cs-secondary = #C9C9C9 // Secondary text color
-cs-primary = #FFFFFF // Primary text color
-cs-danger = #E5484D // Destructive actions & errors
-cs-success = #46A758 // Confirmations
+cs-overlay = unquote("var(--cs-overlay)") // Black
+cs-active-background = unquote("var(--cs-active-background)") // Active background color
+cs-hover-background = unquote("var(--cs-hover-background)") // Hovered background color
+cs-background = unquote("var(--cs-background)") // Overall background color
+cs-disabled-input = unquote("var(--cs-disabled-input)") // Disabled input fill color
+cs-outline = unquote("var(--cs-outline)") // Outline color
+cs-dimmed = unquote("var(--cs-dimmed)") // Dimmed text color, that is neither highlighted, nor not secondary
+cs-secondary = unquote("var(--cs-secondary)") // Secondary text color
+cs-primary = unquote("var(--cs-primary)") // Primary text color
+cs-danger = unquote("var(--cs-danger)") // Destructive actions & errors
+cs-success = unquote("var(--cs-success)") // Confirmations
+
+// Stylus can't compute with custom properties, transparency is mixed in CSS
+translucent(color, amount)
+  unquote("color-mix(in srgb, " + color + " " + amount + ", transparent)")

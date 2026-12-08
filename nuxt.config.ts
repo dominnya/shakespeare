@@ -112,10 +112,8 @@ export default defineNuxtConfig({
   app: {
     head: {
       htmlAttrs: { lang: "en" },
-      meta: [
-        { name: "theme-color", content: "#2A2A2A" },
-        { name: "color-scheme", content: "dark" },
-      ],
+      // theme-color follows the picked theme, see plugins/theme.ts
+      meta: [{ name: "color-scheme", content: "dark" }],
       link: [{ rel: "icon", href: "/favicon.ico" }],
     },
     pageTransition: {

@@ -36,7 +36,7 @@ export default {
     },
     color: {
       type: String,
-      default: "#9e9e9e",
+      default: "var(--cs-dimmed)",
     },
     duration: {
       type: String,
