@@ -27,6 +27,17 @@ export function formatBytes(bytes: number): string {
   return `${unit === 0 ? value : value.toFixed(1)} ${units[unit]}`;
 }
 
+/** Length of a video or audio file, e.g. `0:42` or `1:02:03`. */
+export function formatDuration(seconds: number): string {
+  const total = Math.max(Math.round(seconds), 0);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const rest = String(total % 60).padStart(2, "0");
+  return hours
+    ? `${hours}:${String(minutes).padStart(2, "0")}:${rest}`
+    : `${minutes}:${rest}`;
+}
+
 /** Icon family for a file card. */
 export type FileCategory =
   | "image"

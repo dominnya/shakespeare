@@ -1,4 +1,13 @@
-import { describeFile, formatBytes } from "./media";
+import {
+  decodeDiscordLayout,
+  DEFAULT_DISCORD_LAYOUT,
+  encodeDiscordLayout,
+  sanitizeDiscordLayout,
+} from "./discord";
+import { describeFile, formatBytes, formatDuration } from "./media";
+
+import type { UploadDetails } from "../types/api";
+import type { DiscordLayout } from "./discord";
 
 /**
  * Link preview ("embed") settings for an upload, i.e. what Discord,
@@ -18,6 +27,8 @@ export interface EmbedSettings {
   color: string;
   /** Large image below the text instead of a thumbnail next to it */
   largeImage: boolean;
+  /** Custom Discord layout, used instead of the card on Discord */
+  discord: DiscordLayout;
 }
 
 export const DEFAULT_EMBED: EmbedSettings = {
@@ -28,7 +39,13 @@ export const DEFAULT_EMBED: EmbedSettings = {
   description: "",
   color: "#C9C9C9",
   largeImage: true,
+  discord: DEFAULT_DISCORD_LAYOUT,
 };
+
+/** A fresh copy of the defaults, safe to edit. */
+export function defaultEmbed(): EmbedSettings {
+  return structuredClone(DEFAULT_EMBED);
+}
 
 export const EMBED_LIMITS = {
   siteName: 64,
@@ -44,6 +61,8 @@ export interface EmbedVariables {
   size: string;
   date: string;
   slug: string;
+  duration: string;
+  dimensions: string;
 }
 
 export const EMBED_PLACEHOLDERS: {
@@ -56,6 +75,11 @@ export const EMBED_PLACEHOLDERS: {
   { name: "size", description: "File size, e.g. 1.2 MB" },
   { name: "date", description: "Upload date" },
   { name: "slug", description: "The link code" },
+  { name: "duration", description: "Length of videos & audio, e.g. 1:24" },
+  {
+    name: "dimensions",
+    description: "Size of images & videos, e.g. 1920×1080",
+  },
 ];
 
 /** Replaces `{placeholder}` tokens; unknown tokens are kept as typed. */
@@ -96,6 +120,9 @@ export function sanitizeEmbed(value: unknown): EmbedSettings | null {
         ? input.color.toUpperCase()
         : DEFAULT_EMBED.color,
     largeImage: input.largeImage !== false,
+    discord:
+      sanitizeDiscordLayout(input.discord) ??
+      structuredClone(DEFAULT_DISCORD_LAYOUT),
   };
 }
 
@@ -109,6 +136,10 @@ export function embedToParams(settings: EmbedSettings): Record<string, string> {
     embed_description: settings.description,
     embed_color: settings.color,
     embed_image: settings.largeImage ? "large" : "small",
+    // Only sent when used, it's the longest parameter by far
+    ...(settings.discord.enabled && {
+      embed_discord: encodeDiscordLayout(settings.discord),
+    }),
   };
 }
 
@@ -129,6 +160,7 @@ export function embedFromParams(
     description: query.embed_description ?? "",
     color: query.embed_color,
     largeImage: query.embed_image !== "small",
+    discord: decodeDiscordLayout(query.embed_discord),
   });
 }
 
@@ -137,7 +169,7 @@ export interface ResolvedEmbed extends EmbedSettings {
   pageTitle: string;
 }
 
-interface EmbeddableUpload {
+export interface EmbeddableUpload {
   filename: string;
   mimetype: string;
   extension: string;
@@ -145,6 +177,9 @@ interface EmbeddableUpload {
   createdAt: string;
   author: { name: string; username: string | null };
   embed: EmbedSettings | null;
+  width?: number | null;
+  height?: number | null;
+  details?: UploadDetails | null;
 }
 
 export function embedVariables(upload: EmbeddableUpload): EmbedVariables {
@@ -161,6 +196,11 @@ export function embedVariables(upload: EmbeddableUpload): EmbedVariables {
       timeZone: "UTC",
     }),
     slug: upload.filename,
+    duration: upload.details?.duration
+      ? formatDuration(upload.details.duration)
+      : "",
+    dimensions:
+      upload.width && upload.height ? `${upload.width}×${upload.height}` : "",
   };
 }
 

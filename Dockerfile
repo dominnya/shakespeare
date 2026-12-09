@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1
 
 # The build runs on the builder's own platform: the server output is plain
-# JavaScript, so multi-platform images need no emulation.
+# JavaScript (WebAssembly included), so only the runtime stage's package
+# install runs per platform.
 FROM --platform=$BUILDPLATFORM oven/bun:1.4-alpine AS deps
 WORKDIR /app
 
@@ -15,6 +16,8 @@ RUN bun --bun nuxt build
 
 FROM oven/bun:1.4-alpine AS runtime
 WORKDIR /app
+# Preview images of videos, audio and large images for link previews
+RUN apk add --no-cache ffmpeg
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=3000

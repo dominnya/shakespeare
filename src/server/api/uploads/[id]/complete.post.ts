@@ -1,7 +1,8 @@
 /**
  * ## Finish a resumable upload
  *
- * Assembles the parts once all of them arrived.
+ * Assembles the parts once all of them arrived. Takes the `link` query
+ * parameter of `POST /api/files`.
  *
  * @returns {string} Plain-text link to the upload, like `POST /api/files`.
  */
@@ -16,8 +17,8 @@ export default defineEventHandler(async event => {
       message: `Parts ${missing.slice(0, 10).join(", ")}${missing.length > 10 ? "…" : ""} haven't arrived yet.`,
     });
 
-  const slug = await finishUpload(session, session.size ?? 0);
+  await finishUpload(session, session.size ?? 0);
   setResponseStatus(event, 201);
   setResponseHeader(event, "content-type", "text/plain; charset=utf-8");
-  return `${publicOrigin(event)}/${slug}`;
+  return uploadLink(publicOrigin(event), session, linkMode(getQuery(event)));
 });

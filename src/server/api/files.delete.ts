@@ -4,7 +4,7 @@ import { db } from "../database";
  * ## Delete an upload
  *
  * Authors can delete their own uploads, administrators any upload.
- * Removes the stored object first, then the record (views cascade).
+ * Removes the stored objects first, then the record (views cascade).
  */
 export default defineEventHandler(async event => {
   const user = await requireUser(event);
@@ -20,7 +20,7 @@ export default defineEventHandler(async event => {
 
   const upload = await db
     .selectFrom("upload")
-    .select(["id", "key", "author_id"])
+    .select(["id", "key", "author_id", "thumbnail_key"])
     .where("filename", "=", filename)
     .executeTakeFirst();
 
@@ -39,6 +39,7 @@ export default defineEventHandler(async event => {
     });
 
   await getStorage().delete(upload.key);
+  if (upload.thumbnail_key) await deleteObjects([upload.thumbnail_key]);
   await db.deleteFrom("upload").where("id", "=", upload.id).execute();
 
   return { deleted: filename };

@@ -64,7 +64,9 @@ The [deployment guide](docs/README.md#deployment) has an example.
 it upload to Shakespeare:
 
 1. Go to **Settings** and scroll down to **ShareX uploader**.
-2. Choose how your links look and how they show up in chats like Discord.
+2. Choose how your links look and how they show up in chats like Discord,
+   Telegram or WhatsApp. Videos, audio, PDFs and other files get preview
+   images too.
 3. Click **Create key & download** and open the downloaded `.sxcu` file.
    ShareX picks it up on its own.
 

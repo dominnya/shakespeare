@@ -129,6 +129,7 @@ async function remove() {
       :size="upload.size"
       :width="upload.width"
       :height="upload.height"
+      :poster="posterPath(upload)"
     />
     <UiPostInfo
       :date="upload.createdAt"

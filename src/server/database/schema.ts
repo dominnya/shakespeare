@@ -81,6 +81,7 @@ export interface Session {
 export interface Upload {
   author_id: string;
   created_at: Generated<Timestamp>;
+  details: Json | null;
   embed: Json | null;
   extension: Generated<string>;
   filename: string;
@@ -89,7 +90,11 @@ export interface Upload {
   key: string;
   mimetype: string;
   original_name: string | null;
+  processed_at: Timestamp | null;
   size: number | null;
+  thumbnail_height: number | null;
+  thumbnail_key: string | null;
+  thumbnail_width: number | null;
   type: UploadType;
   width: number | null;
 }

@@ -11,6 +11,8 @@ import { join } from "node:path";
 
 import { chromium, type Page } from "playwright-core";
 
+import { decodeDiscordLayout } from "../../src/shared/utils/discord";
+
 const baseURL = process.env.BASE_URL ?? "http://localhost:3000";
 const username = process.env.UI_USERNAME ?? "admin";
 const password = process.env.UI_PASSWORD ?? "correct-horse-battery";
@@ -347,15 +349,90 @@ for (const [device, viewport] of Object.entries(viewports)) {
     await page.fill("#embed-description", "{type} · {size}");
     await page.click("[aria-label='Use #5865F2']");
     await page.click("[role=radio]:has-text('Thumbnail')");
-    await page.locator(".preview").scrollIntoViewIfNeeded();
-    await page
-      .locator(".preview")
-      .screenshot({ path: join(outDir, "embed-discord.png") });
-    await page.click("[role=radio]:has-text('Telegram')");
-    await page
-      .locator(".preview")
-      .screenshot({ path: join(outDir, "embed-telegram.png") });
-    await page.click("[role=radio]:has-text('Discord')");
+
+    // Link previews on every platform, then other kinds of files
+    const pick = async (select: string, option: string) => {
+      await page.click(select);
+      await page.click(`[role=listbox] [role=option]:has-text('${option}')`);
+    };
+    const previewShot = async (name: string) => {
+      await page.locator(".preview").scrollIntoViewIfNeeded();
+      await page.waitForTimeout(250);
+      await page
+        .locator(".preview")
+        .screenshot({ path: join(outDir, `embed-${name}.png`) });
+    };
+    const platforms = [
+      "Discord",
+      "Telegram",
+      "WhatsApp",
+      "iMessage",
+      "Slack",
+      "X",
+      "Bluesky",
+      "Mastodon",
+      "Facebook",
+      "LinkedIn",
+    ];
+    for (const platform of platforms) {
+      await pick("#preview-platform", platform);
+      check(
+        await page.$(`.stage[data-platform='${platform.toLowerCase()}']`),
+        `${platform} preview renders`,
+      );
+      await previewShot(platform.toLowerCase());
+    }
+    for (const kind of ["Video", "Audio", "Document"]) {
+      await pick("#preview-sample", kind);
+      for (const platform of ["Discord", "Telegram"]) {
+        await pick("#preview-platform", platform);
+        await previewShot(`${platform}-${kind}`.toLowerCase());
+      }
+    }
+
+    // Audio links pointing at the file: Discord shows its audio player
+    await pick("#link-mode", "File for audio");
+    await pick("#preview-sample", "Audio");
+    await pick("#preview-platform", "Discord");
+    check(await page.$(".stage .audio"), "Discord plays direct audio links");
+    await previewShot("discord-audio-direct");
+    await pick("#preview-sample", "Image");
+
+    // Custom Discord layout replaces the card on Discord only
+    await page.click("[aria-label='Custom Discord layout']");
+    await page.waitForSelector(".builder .block");
+    check(
+      (await page.$$(".builder .block")).length === 3,
+      "the default layout has three blocks",
+    );
+    await page.click(".builder [data-add='section']");
+    const section = page.locator(".builder .block[data-type='section']");
+    await section.locator("textarea").fill("**{author}** shared ");
+    await section.locator("textarea").press("End");
+    await page.click(".builder .chip:has-text('{type}')");
+    check(
+      (await section.locator("textarea").inputValue()) ===
+        "**{author}** shared {type}",
+      "builder placeholders go into the focused field",
+    );
+    await page.click(".builder [data-add='separator']");
+    await section.locator("[aria-label='Move up']").click();
+    check(
+      (await page.getAttribute(".builder .block:nth-child(3)", "data-type")) ===
+        "section",
+      "blocks move up",
+    );
+    check(
+      await page.$(".stage .container .section"),
+      "the preview shows the custom layout",
+    );
+    await previewShot("discord-layout");
+    await pick("#preview-platform", "Telegram");
+    check(
+      !(await page.$(".stage .container")),
+      "other platforms keep the card",
+    );
+    await pick("#preview-platform", "Discord");
     await shoot(page, `${device}-settings-sharex`);
 
     const [download] = await Promise.all([
@@ -377,6 +454,12 @@ for (const [device, viewport] of Object.entries(viewports)) {
     check(
       config.Parameters.embed_image === "small",
       "config: embed image size",
+    );
+    check(config.Parameters.link === "audio", "config: copied link");
+    const layout = decodeDiscordLayout(config.Parameters.embed_discord);
+    check(
+      layout?.enabled && layout.blocks.length === 5,
+      "config: custom Discord layout",
     );
 
     // Upload exactly as ShareX would and check what chat apps get to see
@@ -410,6 +493,10 @@ for (const [device, viewport] of Object.entries(viewports)) {
     check(html.includes('content="#5865F2"'), "theme-color from the embed");
     check(html.includes('content="summary"'), "thumbnail twitter card");
     check(html.includes("application/json+oembed"), "oEmbed link");
+    check(
+      /id="discord:component-embed"[^>]*>[^<]*"type":9/.test(html),
+      "custom Discord layout in the page",
+    );
     check(
       html.includes('property="og:image:width" content="300"'),
       "image dimensions",

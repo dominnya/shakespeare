@@ -8,6 +8,24 @@ export interface UploadAuthor {
 
 export type UploadType = "FILE" | "IMAGE" | "TEXT" | "URL";
 
+/** Facts read from a file when its preview image was made. */
+export interface UploadDetails {
+  /** Length of videos & audio in seconds */
+  duration?: number;
+  /** Pages of PDF documents */
+  pages?: number;
+  /** Entries of ZIP archives */
+  files?: number;
+}
+
+/** Image representing an upload in link previews, at `/<filename>/thumbnail`. */
+export interface UploadThumbnail {
+  width: number;
+  height: number;
+  /** `image/jpeg` or `image/png` */
+  type: string;
+}
+
 /**
  * ### Upload
  *
@@ -32,6 +50,9 @@ export interface UploadItem {
   author: UploadAuthor;
   /** Link preview settings chosen by the uploader */
   embed: import("../utils/embed").EmbedSettings | null;
+  /** Preview image, `null` until made or when none could be */
+  thumbnail: UploadThumbnail | null;
+  details: UploadDetails | null;
 }
 
 /** Narrows search results by media category. */

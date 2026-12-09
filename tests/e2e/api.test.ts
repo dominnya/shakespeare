@@ -8,8 +8,14 @@
  */
 import { beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
+import { join } from "node:path";
 
+import { encodePng } from "../../src/server/previews/png";
+import { imageDimensions } from "../../src/server/utils/dimensions";
+import { DEFAULT_EMBED, embedToParams } from "../../src/shared/utils/embed";
 import { baseURL, Client, slugOf, upload } from "./client";
+
+import type { UploadDetails, UploadItem } from "../../src/shared/types/api";
 
 const adminUsername = process.env.E2E_ADMIN_USERNAME ?? "admin";
 const adminPassword = process.env.E2E_ADMIN_PASSWORD ?? "correct-horse-battery";
@@ -483,6 +489,242 @@ describe("link previews & privacy", () => {
     expect(html).toContain('property="og:image"');
     expect(html).not.toContain('property="og:title"');
     expect(html).not.toContain("application/json+oembed");
+  });
+});
+
+describe("preview images", () => {
+  const fixture = (name: string, type: string) =>
+    new File([Bun.file(join(import.meta.dir, "fixtures", name))], name, {
+      type,
+    });
+  const meta = (html: string, property: string) =>
+    new RegExp(`(?:property|name)="${property}" content="([^"]*)"`).exec(
+      html,
+    )?.[1];
+  const info = (slug: string) =>
+    fetch(`${baseURL}/api/files?filename=${slug}`).then(
+      r => r.json() as Promise<UploadItem>,
+    );
+
+  async function shared(file: File, query = "") {
+    const response = await upload(admin, file, { query });
+    expect(response.status).toBe(201);
+    return response.text();
+  }
+
+  /** Fetches an `og:image` and checks it's the size the page states. */
+  async function image(html: string) {
+    const url = meta(html, "og:image") as string;
+    const response = await fetch(url);
+    expect(response.status).toBe(200);
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    return {
+      url,
+      type: response.headers.get("content-type"),
+      dimensions: imageDimensions(bytes),
+    };
+  }
+
+  test("videos get a poster frame and play on Discord & Mastodon", async () => {
+    const slug = slugOf(await shared(fixture("clip.mp4", "video/mp4")));
+    const html = await fetch(`${baseURL}/${slug}`).then(r => r.text());
+
+    expect(meta(html, "og:type")).toBe("video.other");
+    expect(meta(html, "og:video")).toBe(`${baseURL}/${slug}.mp4`);
+    expect(meta(html, "og:video:type")).toBe("video/mp4");
+    // Discord drops videos without an image
+    const poster = await image(html);
+    expect(poster.url).toBe(`${baseURL}/${slug}/thumbnail.jpg`);
+    expect(poster.type).toBe("image/jpeg");
+    expect(poster.dimensions).toEqual({ width: 320, height: 180 });
+
+    const upload = await info(slug);
+    expect(upload.details?.duration).toBeGreaterThan(0.5);
+    expect(upload.thumbnail).toEqual({
+      width: 320,
+      height: 180,
+      type: "image/jpeg",
+    });
+
+    const oembed = await fetch(`${baseURL}/api/oembed?slug=${slug}`).then(r =>
+      r.json(),
+    );
+    expect(oembed.type).toBe("video");
+    expect(oembed.html).toContain(`${baseURL}/${slug}/embed`);
+    expect(oembed.thumbnail_url).toBe(poster.url);
+
+    // The player may be framed by any site
+    const player = await fetch(`${baseURL}/${slug}/embed`);
+    expect(player.status).toBe(200);
+    expect(await player.text()).toContain(`<video src="/${slug}/raw"`);
+    expect(player.headers.get("x-frame-options")).toBeNull();
+    expect(player.headers.get("content-security-policy")).toContain(
+      "frame-ancestors *",
+    );
+    // Other pages still may not
+    expect(
+      (await fetch(`${baseURL}/${slug}`)).headers.get("x-frame-options"),
+    ).toBe("SAMEORIGIN");
+  });
+
+  test("direct links serve the file under its extension", async () => {
+    const link = await shared(fixture("clip.mp4", "video/mp4"), "?link=file");
+    expect(link).toMatch(/\/[A-Za-z0-9]+\.mp4$/);
+
+    const response = await fetch(link, { headers: { range: "bytes=0-9" } });
+    expect(response.status).toBe(206);
+    expect(response.headers.get("content-type")).toBe("video/mp4");
+
+    // Audio links point at the file, everything else at the page
+    const audio = await shared(
+      fixture("tone.mp3", "audio/mpeg"),
+      "?link=audio",
+    );
+    expect(audio).toMatch(/\.mp3$/);
+    const text = await shared(new File(["hi"], "a.txt"), "?link=audio");
+    expect(text).not.toMatch(/\.txt$/);
+    expect((await fetch(text)).headers.get("content-type")).toContain(
+      "text/html",
+    );
+  });
+
+  test("audio gets a card with its cover art & tags", async () => {
+    const slug = slugOf(await shared(fixture("tone.mp3", "audio/mpeg")));
+    const html = await fetch(`${baseURL}/${slug}`).then(r => r.text());
+
+    expect(meta(html, "og:audio")).toBe(`${baseURL}/${slug}.mp3`);
+    const card = await image(html);
+    expect(card.dimensions).toEqual({ width: 1200, height: 630 });
+    expect((await info(slug)).details?.duration).toBeGreaterThan(1.5);
+  });
+
+  test("documents, text & archives get cards", async () => {
+    const pdf = new File(
+      [
+        "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF",
+      ],
+      "invoice.pdf",
+      { type: "application/pdf" },
+    );
+    const cases: [File, Partial<UploadDetails>][] = [
+      [pdf, { pages: 1 }],
+      [
+        new File(["const answer = 42;\n"], "answer.txt", {
+          type: "text/plain",
+        }),
+        {},
+      ],
+      [fixture("bundle.zip", "application/zip"), { files: 5 }],
+      [fixture("notes.docx", "application/octet-stream"), {}],
+    ];
+
+    for (const [file, details] of cases) {
+      const slug = slugOf(await shared(file));
+      const html = await fetch(`${baseURL}/${slug}`).then(r => r.text());
+      const card = await image(html);
+      expect(card.url).toStartWith(`${baseURL}/${slug}/thumbnail.`);
+      expect(card.dimensions).toEqual({ width: 1200, height: 630 });
+      expect(meta(html, "twitter:card")).toBe("summary_large_image");
+      expect((await info(slug)).details ?? {}).toMatchObject(details);
+    }
+  });
+
+  test("SVGs are rasterized, as platforms don't show them", async () => {
+    const svg = new File(
+      [
+        '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="150"><rect width="300" height="150" fill="#5865F2"/></svg>',
+      ],
+      "logo.svg",
+      { type: "image/svg+xml" },
+    );
+    const slug = slugOf(await shared(svg));
+    const html = await fetch(`${baseURL}/${slug}`).then(r => r.text());
+    const preview = await image(html);
+    expect(preview.type).toBe("image/png");
+    expect(preview.dimensions).toEqual({ width: 600, height: 300 });
+    expect(await info(slug)).toMatchObject({ width: 300, height: 150 });
+  });
+
+  test("WhatsApp gets a small image instead of a large original", async () => {
+    // Noise doesn't compress: well over WhatsApp's limit
+    const pixels = new Uint8Array(500 * 400 * 4).map(
+      () => (Math.random() * 256) | 0,
+    );
+    const large = new File([encodePng(pixels, 500, 400)], "noise.png", {
+      type: "image/png",
+    });
+    const slug = slugOf(await shared(large));
+
+    const page = (agent: string) =>
+      fetch(`${baseURL}/${slug}`, { headers: { "user-agent": agent } }).then(
+        r => r.text(),
+      );
+    expect(
+      meta(await page("Mozilla/5.0 (compatible; Discordbot/2.0)"), "og:image"),
+    ).toBe(`${baseURL}/${slug}.png`);
+    const whatsapp = await image(await page("WhatsApp/2.24.1 A"));
+    expect(whatsapp.url).toBe(`${baseURL}/${slug}/thumbnail.jpg`);
+    expect(whatsapp.dimensions).toEqual({ width: 500, height: 400 });
+  });
+
+  test("custom Discord layouts are embedded for Discord", async () => {
+    const layout = {
+      enabled: true,
+      blocks: [
+        { type: "text", content: "### {title}\nby **{author}**" },
+        { type: "media", spoiler: false },
+        {
+          type: "buttons",
+          buttons: [
+            { label: "Download", url: "{download}" },
+            { label: "Broken", url: "not a link" },
+          ],
+        },
+      ],
+    };
+    const params = new URLSearchParams({
+      ...embedToParams({ ...DEFAULT_EMBED, color: "#5865F2", discord: layout }),
+    } as Record<string, string>);
+    const slug = slugOf(
+      await shared(fixture("clip.mp4", "video/mp4"), `?${params}`),
+    );
+    const html = await fetch(`${baseURL}/${slug}`).then(r => r.text());
+
+    const json =
+      /<script[^>]* id="discord:component-embed" type="application\/json"[^>]*>([^<]+)<\/script>/.exec(
+        html,
+      )?.[1];
+    expect(json).toBeDefined();
+    const payload = JSON.parse(json as string);
+    expect(payload.component.type).toBe(17);
+    expect(payload.component.accent_color).toBe(0x5865f2);
+    const [text, gallery, row] = payload.component.components;
+    // The UI suite may have renamed the administrator
+    expect(text.content).toMatch(/^### MP4 video · 8\.7 KB\nby \*\*.+\*\*$/);
+    expect(gallery.items[0].media.url).toBe(`${baseURL}/${slug}.mp4`);
+    // Links that aren't http(s) are dropped
+    expect(row.components).toEqual([
+      {
+        type: 2,
+        style: 5,
+        label: "Download",
+        url: `${baseURL}/${slug}/raw?download`,
+      },
+    ]);
+    // The Open Graph card stays for everyone else
+    expect(meta(html, "og:title")).toBe("MP4 video · 8.7 KB");
+  });
+
+  test("deleting an upload deletes its preview image", async () => {
+    const slug = slugOf(await shared(new File(["bye"], "bye.txt")));
+    const thumbnail = `${baseURL}/${slug}/thumbnail.png`;
+    expect((await fetch(thumbnail)).status).toBe(200);
+
+    const deleted = await admin.json("/api/files", "DELETE", {
+      filename: slug,
+    });
+    expect(deleted.status).toBe(200);
+    expect((await fetch(thumbnail)).status).toBe(404);
   });
 });
 

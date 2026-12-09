@@ -1,100 +1,222 @@
 <script lang="ts" setup>
-import type { ResolvedEmbed } from "#shared/utils/embed";
+import type { MediaKind } from "#shared/types/api";
+import type { EmbedSettings } from "#shared/utils/embed";
+import type { SelectOption } from "~/composables/dropdown";
+import type { LinkMode } from "~/composables/uploader";
+import type { PreviewCard, PreviewPlatform } from "~/utils/previewCard";
 
-const { embed, url, image, avatar, name } = defineProps<{
-  embed: ResolvedEmbed;
-  /** Link being shared */
-  url: string;
-  /** Preview image, a placeholder is drawn without one */
-  image: string | null;
-  avatar: string | null;
-  /** Name of the person sharing the link */
-  name: string;
+const { embed, slug, link } = defineProps<{
+  embed: EmbedSettings;
+  /** Example link code, as links look with the chosen style */
+  slug: string;
+  link: LinkMode;
 }>();
 
-const platform = ref<"discord" | "telegram">("discord");
-const host = computed(() => {
-  try {
-    return new URL(url).host;
-  } catch {
-    return url;
+const { user } = useSession();
+const origin = useRequestURL().origin;
+
+const platform = ref<PreviewPlatform>("discord");
+const kind = ref<MediaKind>("image");
+
+const kinds: SelectOption<MediaKind>[] = [
+  { label: "Image", value: "image" },
+  { label: "Video", value: "video" },
+  { label: "Audio", value: "audio" },
+  { label: "Text", value: "text", hint: "Code, notes, logs" },
+  { label: "Document", value: "other", hint: "PDFs, archives, …" },
+];
+
+/** What each platform does with these links, shown below the preview. */
+const notes: Record<PreviewPlatform, string> = {
+  discord:
+    "Plays videos inline. Audio only plays from direct links. A custom layout replaces the card.",
+  telegram: "Plays videos inline, everything else shows its preview image.",
+  whatsapp:
+    "Doesn't play media. Large images are swapped for a small preview, as WhatsApp drops big ones.",
+  imessage: "Plays videos inline, muted. Titles fall back to the page title.",
+  slack:
+    "Only plays videos from a few big sites, these show their preview image.",
+  x: "Shows image cards. The title sits on the image, the description only on small cards.",
+  bluesky: "Shows the image cropped wide above the title.",
+  mastodon: "Plays videos with the embedded player (oEmbed).",
+  facebook: "Shows the image cropped wide; Messenger looks alike.",
+  linkedin: "Shows the image cropped wide with the title below.",
+};
+
+/** Stand-ins until there's an upload of the kind to preview with. */
+const fallbacks: Record<
+  MediaKind,
+  {
+    mimetype: string;
+    extension: string;
+    size: number;
+    width?: number;
+    height?: number;
+    duration?: number;
+    placeholder: string;
   }
+> = {
+  image: {
+    mimetype: "image/png",
+    extension: "png",
+    size: 248_000,
+    placeholder: "Your image",
+  },
+  video: {
+    mimetype: "video/mp4",
+    extension: "mp4",
+    size: 4_200_000,
+    width: 1920,
+    height: 1080,
+    duration: 42,
+    placeholder: "Your video",
+  },
+  audio: {
+    mimetype: "audio/mpeg",
+    extension: "mp3",
+    size: 3_100_000,
+    duration: 184,
+    placeholder: "Your audio's card",
+  },
+  text: {
+    mimetype: "text/plain",
+    extension: "txt",
+    size: 2_100,
+    placeholder: "The text's first lines",
+  },
+  other: {
+    mimetype: "application/pdf",
+    extension: "pdf",
+    size: 1_200_000,
+    placeholder: "The document's card",
+  },
+};
+
+// The latest upload of each kind is the sample, fetched on first use
+const samples = reactive<Partial<Record<MediaKind, UploadItem | null>>>({});
+
+async function loadSample(value: MediaKind) {
+  if (value in samples) return;
+  samples[value] = null;
+  const [latest] = await $fetch<UploadItem[]>("/api/search", {
+    query: { kind: value, quantity: 1, username: user.value?.username },
+  }).catch(() => []);
+  samples[value] = latest ?? null;
+}
+
+onMounted(() => loadSample(kind.value));
+watch(kind, loadSample);
+
+const card = computed<PreviewCard>(() => {
+  const real = samples[kind.value] ?? null;
+  const fallback = fallbacks[kind.value];
+  const upload = {
+    filename: slug,
+    mimetype: real?.mimetype ?? fallback.mimetype,
+    extension: real?.extension ?? fallback.extension,
+    size: real?.size ?? fallback.size,
+    width: real?.width ?? fallback.width ?? null,
+    height: real?.height ?? fallback.height ?? null,
+    details:
+      real?.details ??
+      (fallback.duration ? { duration: fallback.duration } : null),
+    thumbnail: real?.thumbnail ?? null,
+    createdAt: new Date().toISOString(),
+    author: {
+      name: user.value?.name ?? "",
+      username: user.value?.username ?? null,
+    },
+    embed,
+  };
+  const preview = linkPreview(upload, origin);
+
+  // Links use the example code, media loads from the sample upload
+  const prefix = `${origin}/${encodeURIComponent(slug)}`;
+  const media = (url: string) =>
+    real && url.startsWith(prefix)
+      ? `${origin}/${encodeURIComponent(real.filename)}${url.slice(prefix.length)}`
+      : "";
+
+  const uploadKind = getMediaKind(upload.mimetype);
+  const direct =
+    link === "file" || (link === "audio" && uploadKind === "audio");
+  const image = preview.image;
+
+  return {
+    url:
+      direct && upload.extension
+        ? `${origin}/${slug}.${upload.extension}`
+        : `${origin}/${slug}`,
+    host: new URL(origin).host,
+    embed: preview.embed,
+    kind: uploadKind,
+    image: image ? media(image.url) || null : null,
+    aspect:
+      image?.width && image.height
+        ? image.width / image.height
+        : uploadKind === "image" || uploadKind === "video"
+          ? 16 / 9
+          : 1.91,
+    video: preview.video?.url ?? null,
+    duration: upload.details?.duration
+      ? formatDuration(upload.details.duration)
+      : "",
+    direct,
+    fileName: publicFileName(slug, upload.extension),
+    size: formatBytes(upload.size),
+    discord: preview.discord,
+    media,
+    sender: {
+      name: user.value?.name || user.value?.username || "You",
+      avatar: user.value?.image ?? null,
+    },
+    placeholder: fallback.placeholder,
+  };
 });
 </script>
 <template>
   <div class="preview">
     <div class="toolbar">
       <span class="caption">Preview</span>
-      <UiSegmented
-        v-model="platform"
-        label="Preview platform"
-        :options="[
-          { label: 'Discord', value: 'discord' },
-          { label: 'Telegram', value: 'telegram' },
-        ]"
+      <div class="selects">
+        <UiSelect
+          id="preview-platform"
+          v-model="platform"
+          :options="PREVIEW_PLATFORMS"
+        />
+        <UiSelect id="preview-sample" v-model="kind" :options="kinds" />
+      </div>
+    </div>
+
+    <div class="stage" :data-platform="platform">
+      <UiEmbedPlatformDiscord v-if="platform === 'discord'" :card="card" />
+      <UiEmbedPlatformTelegram
+        v-else-if="platform === 'telegram'"
+        :card="card"
       />
+      <UiEmbedPlatformWhatsapp
+        v-else-if="platform === 'whatsapp'"
+        :card="card"
+      />
+      <UiEmbedPlatformImessage
+        v-else-if="platform === 'imessage'"
+        :card="card"
+      />
+      <UiEmbedPlatformSlack v-else-if="platform === 'slack'" :card="card" />
+      <UiEmbedPlatformX v-else-if="platform === 'x'" :card="card" />
+      <UiEmbedPlatformBluesky v-else-if="platform === 'bluesky'" :card="card" />
+      <UiEmbedPlatformMastodon
+        v-else-if="platform === 'mastodon'"
+        :card="card"
+      />
+      <UiEmbedPlatformFacebook
+        v-else-if="platform === 'facebook'"
+        :card="card"
+      />
+      <UiEmbedPlatformLinkedin v-else :card="card" />
     </div>
 
-    <!-- Discord: provider & author come from oEmbed, colour from theme-color -->
-    <div v-if="platform === 'discord'" class="discord">
-      <UiAvatar :src="avatar" :nickname="name" :size="40" />
-      <div class="message">
-        <div class="meta">
-          <span class="name">{{ name }}</span>
-          <span class="time">Today at 12:00</span>
-        </div>
-        <span class="url">{{ url }}</span>
-        <div
-          v-if="embed.enabled"
-          class="embed"
-          :class="{ thumbnail: !embed.largeImage }"
-          :style="{ borderLeftColor: embed.color }"
-        >
-          <div class="text">
-            <span v-if="embed.siteName" class="provider">{{
-              embed.siteName
-            }}</span>
-            <span v-if="embed.author" class="author">{{ embed.author }}</span>
-            <span v-if="embed.title" class="title">{{ embed.title }}</span>
-            <span v-if="embed.description" class="description">
-              {{ embed.description }}
-            </span>
-          </div>
-          <img v-if="image" :src="image" alt="" class="image" />
-          <div v-else class="image placeholder">Your image</div>
-        </div>
-        <template v-else>
-          <img v-if="image" :src="image" alt="" class="bare" />
-          <div v-else class="bare placeholder">Your image</div>
-        </template>
-      </div>
-    </div>
-
-    <!-- Telegram: site name, title, description & image from Open Graph -->
-    <div v-else class="telegram">
-      <div class="bubble">
-        <span class="url">{{ url }}</span>
-        <div
-          class="card"
-          :class="{ thumbnail: embed.enabled && !embed.largeImage }"
-        >
-          <div class="text">
-            <span class="site">{{
-              (embed.enabled && embed.siteName) || host
-            }}</span>
-            <span v-if="embed.enabled && embed.title" class="title">{{
-              embed.title
-            }}</span>
-            <span v-if="embed.enabled && embed.description" class="description">
-              {{ embed.description }}
-            </span>
-          </div>
-          <img v-if="image" :src="image" alt="" class="image" />
-          <div v-else class="image placeholder">Your image</div>
-        </div>
-        <span class="time">12:00</span>
-      </div>
-    </div>
+    <p class="note">{{ notes[platform] }}</p>
   </div>
 </template>
 <style lang="stylus" scoped>
@@ -106,6 +228,7 @@ const host = computed(() => {
 
 .toolbar
   display flex
+  flex-wrap wrap
   align-items center
   justify-content space-between
   gap ss-sm-10
@@ -114,169 +237,13 @@ const host = computed(() => {
     font-size fs-md-14
     color cs-dimmed
 
-.placeholder
+.selects
   display flex
-  align-items center
-  justify-content center
-  aspect-ratio 16 / 9
-  background linear-gradient(135deg, #4a4a4a, #2f2f2f)
-  color rgba(255, 255, 255, .5)
+  flex-wrap wrap
+  gap ss-sm-7
+
+.note
+  margin 0
   font-size fs-md-14
-
-// Discord's dark theme
-.discord
-  display flex
-  gap ss-md-16
-  padding ss-md-16
-  border-radius rs-lg-10
-  background-color #313338
-  font-family "gg sans", "Noto Sans", "Helvetica Neue", Helvetica, Arial, sans-serif
-
-  .message
-    display flex
-    flex-direction column
-    gap ss-xs-3
-    min-width 0
-    flex 1
-
-  .meta
-    display flex
-    align-items baseline
-    gap ss-sm-7
-
-  .name
-    color #f2f3f5
-    font-weight 500
-
-  .time
-    color #949ba4
-    font-size 12px
-
-  .url
-    color #00a8fc
-    font-size 15px
-    overflow-wrap anywhere
-
-  .embed
-    display grid
-    gap ss-sm-10
-    max-width 432px
-    margin-top ss-xs-3
-    padding ss-sm-10 ss-md-16 ss-md-16 ss-md-12
-    border-left 4px solid
-    border-radius 4px
-    background-color #2b2d31
-
-    .text
-      display flex
-      flex-direction column
-      gap ss-xs-5
-      min-width 0
-
-    .provider
-      color #dbdee1
-      font-size 12px
-
-    .author
-      color #f2f3f5
-      font-size 14px
-      font-weight 600
-
-    .title
-      color #00a8fc
-      font-size 16px
-      font-weight 600
-
-    .description
-      color #dbdee1
-      font-size 14px
-      white-space pre-line
-      overflow-wrap anywhere
-
-    .image
-      width 100%
-      border-radius 4px
-      object-fit cover
-
-    &.thumbnail
-      grid-template-columns 1fr 80px
-
-      .image
-        width 80px
-        height 80px
-        aspect-ratio 1
-
-  .bare
-    max-width 400px
-    margin-top ss-xs-3
-    border-radius 8px
-
-// Telegram's night theme
-.telegram
-  padding ss-md-16
-  border-radius rs-lg-10
-  background-color #0e1621
-  font-family -apple-system, "Segoe UI", Roboto, sans-serif
-
-  .bubble
-    display flex
-    flex-direction column
-    gap ss-xs-5
-    max-width 380px
-    padding ss-sm-7 ss-sm-10
-    border-radius 12px 12px 12px 4px
-    background-color #182533
-
-  .url
-    color #6ab3f3
-    font-size 14px
-    overflow-wrap anywhere
-
-  .card
-    display grid
-    gap ss-xs-5
-    padding-left ss-sm-10
-    border-left 2px solid #6ab3f3
-
-    .text
-      display flex
-      flex-direction column
-      gap ss-xxs-2
-      min-width 0
-
-    .site
-      color #6ab3f3
-      font-size 14px
-      font-weight 600
-
-    .title
-      color #f5f5f5
-      font-size 14px
-      font-weight 600
-
-    .description
-      color #f5f5f5
-      font-size 14px
-      white-space pre-line
-      overflow-wrap anywhere
-
-    .image
-      width 100%
-      margin-top ss-xs-3
-      border-radius 6px
-      object-fit cover
-
-    &.thumbnail
-      grid-template-columns 1fr 56px
-
-      .image
-        width 56px
-        height 56px
-        margin-top 0
-        aspect-ratio 1
-
-  .time
-    align-self flex-end
-    color #6d7f8f
-    font-size 12px
+  color cs-dimmed
 </style>

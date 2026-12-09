@@ -23,6 +23,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # The runtime stage installs ffmpeg for each platform
+      - uses: docker/setup-qemu-action@v4
+
       - uses: docker/setup-buildx-action@v4
 
       - uses: docker/login-action@v4
@@ -40,7 +43,7 @@ jobs:
             type=semver,pattern={{major}}
 
       # The build stage runs natively and only copies JavaScript into the
-      # per-platform runtime image, so no emulation is needed.
+      # per-platform runtime image; emulation only runs its ffmpeg install.
       - uses: docker/build-push-action@v7
         with:
           context: .

@@ -2,9 +2,7 @@
 import { PhCopy, PhDownloadSimple, PhTrash } from "@phosphor-icons/vue/compact";
 
 import type { SelectOption } from "~/composables/dropdown";
-import type { SlugType } from "~/composables/uploader";
-
-const { user } = useSession();
+import type { LinkMode, SlugType } from "~/composables/uploader";
 
 const notice = reactive({ show: false, title: "", content: "" });
 function notify(title: string, content: string) {
@@ -26,6 +24,15 @@ const slugTypes: SelectOption<SlugType>[] = [
 const slugLengths: SelectOption<number>[] = [
   3, 4, 5, 6, 8, 10, 12, 16, 24, 32,
 ].map(length => ({ label: `${length} characters`, value: length }));
+const linkModes: SelectOption<LinkMode>[] = [
+  { label: "Page with preview", value: "page", hint: "/bakuno" },
+  {
+    label: "File for audio",
+    value: "audio",
+    hint: "Discord plays audio only from direct links",
+  },
+  { label: "File itself", value: "file", hint: "/bakuno.png" },
+];
 
 /** What links will look like with the chosen style. */
 const exampleSlug = computed(() => {
@@ -36,23 +43,6 @@ const exampleSlug = computed(() => {
   };
   return samples[uploader.value.slugType].slice(0, uploader.value.slugLength);
 });
-
-// The preview uses the latest image upload, a placeholder otherwise
-const sampleImage = ref<UploadItem | null>(null);
-onMounted(async () => {
-  const [latest] = await $fetch<UploadItem[]>("/api/search", {
-    query: { kind: "image", quantity: 1, username: user.value?.username },
-  }).catch(() => []);
-  sampleImage.value = latest ?? null;
-});
-
-const sample = computed(() => ({
-  image: sampleImage.value ? `/${sampleImage.value.filename}/raw` : null,
-  mimetype: sampleImage.value?.mimetype ?? "image/png",
-  extension: sampleImage.value?.extension ?? "png",
-  size: sampleImage.value?.size ?? 248_000,
-  slug: exampleSlug.value,
-}));
 
 // API keys
 interface ApiKeyRow {
@@ -155,6 +145,14 @@ function downloadShareXConfig(key: string) {
               :options="slugLengths"
             />
           </div>
+          <div class="option">
+            <label for="link-mode" class="option-label">Copied link</label>
+            <UiSelect
+              id="link-mode"
+              v-model="uploader.link"
+              :options="linkModes"
+            />
+          </div>
         </div>
         <p class="example">
           Links look like <code>{{ origin }}/{{ exampleSlug }}</code>
@@ -163,7 +161,11 @@ function downloadShareXConfig(key: string) {
 
       <div class="group">
         <h3 class="subheading">Link preview</h3>
-        <UiEmbedEditor v-model="uploader.embed" :sample="sample" />
+        <UiEmbedEditor
+          v-model="uploader.embed"
+          :slug="exampleSlug"
+          :link="uploader.link"
+        />
       </div>
 
       <UiForm class="inline-form" @submit.prevent="createAndDownload">

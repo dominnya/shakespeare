@@ -15,7 +15,11 @@
 - **Shareable media pages** — images, video (with seeking), audio, text
   previews and file cards; original file names stay private
 - **Custom link previews** — configure how links render on Discord, Telegram
-  and other chats, with a live preview
+  and other chats, with a live preview for ten platforms and a builder for
+  custom Discord layouts
+- **Preview images for every file** — video poster frames, PDF first pages,
+  audio cover art & waveforms, code snippets, archive contents and document
+  cards, so any link shows something in a chat
 - **Feed, search & profiles** — infinite scrolling, filters by type and
   uploader, weekly view statistics
 - **Admin dashboard** — instance statistics, create users, change roles, ban,
@@ -213,13 +217,14 @@ All settings are environment variables (see [`.env.example`](../.env.example)).
 | `AUTO_MIGRATE`                              | no       | `false` to skip migrations on startup                                   |
 | `TRUSTED_PROXIES`                           | no       | Reverse proxies (IPs/CIDRs) allowed to set `X-Forwarded-For`, see below |
 | `BETTER_AUTH_TRUSTED_ORIGINS`               | no       | Extra origins allowed to sign in (comma-separated)                      |
+| `FFMPEG_PATH` / `FFPROBE_PATH`              | no       | ffmpeg & ffprobe for preview images, found on the `PATH` by default     |
 
 ## ShareX
 
 1. **Settings → ShareX uploader**: pick the link style (letters & numbers,
-   pronounceable, numbers) and length
+   pronounceable, numbers), length and what copied links point at
 2. Configure the **link preview** — what Discord, Telegram & co. show when a
-   link is shared — with a live preview of both
+   link is shared — with a live preview for each platform and kind of file
 3. **Create key & download** and open the `.sxcu` file
 
 Browser uploads use the same settings (remembered per browser).
@@ -236,10 +241,60 @@ Browser uploads use the same settings (remembered per browser).
 | Image               | Large below the text, or a thumbnail next to it  |
 
 Text fields accept placeholders: `{author}`, `{username}`, `{type}`
-(e.g. "PNG image"), `{size}`, `{date}` and `{slug}`. The settings travel with
-each upload as `embed_*` query parameters, so existing links keep their look.
+(e.g. "PNG image"), `{size}`, `{date}`, `{slug}`, `{duration}` (videos &
+audio) and `{dimensions}` (images & videos). The settings travel with each
+upload as `embed_*` query parameters, so existing links keep their look.
 Original file names are never shown on public pages — files are presented
 under their link code.
+
+**Copied link** decides what upload links point at: the page with its preview
+(default), the file itself (`/bakuno.mp3`), or the file for audio only.
+Discord only plays audio from direct links; pages give it a card instead.
+It's the `link` query parameter: `page`, `file` or `audio`.
+
+### Preview images
+
+Every upload gets a preview image when it finishes, served at
+`/<slug>/thumbnail.jpg` (or `.png`) and used as `og:image`:
+
+| Upload                                  | Preview image                                               |
+| --------------------------------------- | ----------------------------------------------------------- |
+| PNG, JPEG, GIF, WebP                    | The original; a scaled copy for WhatsApp and above 5 MB     |
+| Other images (SVG, AVIF, HEIC, TIFF, …) | A scaled PNG/JPEG copy                                      |
+| Video                                   | A frame from the start — Discord only plays videos with one |
+| Audio                                   | A card with the cover art, title, artist and waveform       |
+| PDF                                     | A card with the first page and the page count               |
+| Text & code                             | A card with the first lines                                 |
+| Word, OpenDocument, iWork, EPUB, CBZ, … | A card with the preview they carry, or their text           |
+| ZIP archives                            | A card listing the files                                    |
+| Anything else                           | A card with the kind of file and its size                   |
+
+Cards are drawn with WebAssembly ([resvg](https://github.com/linebender/resvg),
+[PDFium](https://pdfium.googlesource.com/pdfium/)); video frames, cover art,
+waveforms and scaled images need ffmpeg, which the Docker image includes.
+Without it those fall back to cards. Uploads from before preview images are
+processed in the background after startup.
+
+What platforms do with them:
+
+| Platform                              | Video                 | Audio                   | Everything else  |
+| ------------------------------------- | --------------------- | ----------------------- | ---------------- |
+| Discord                               | Plays inline          | Plays from direct links | Preview image    |
+| Telegram, iMessage                    | Plays inline          | Preview image           | Preview image    |
+| Mastodon                              | Plays (oEmbed player) | Preview image           | Preview image    |
+| WhatsApp                              | Preview image         | Preview image           | Small image only |
+| Slack, X, Bluesky, Facebook, LinkedIn | Preview image         | Preview image           | Preview image    |
+
+### Custom Discord layouts
+
+The **Custom Discord layout** builder composes Discord's own components:
+text (markdown and placeholders, plus `{site}`, `{title}`, `{description}` and
+the links `{url}`, `{raw}`, `{download}` and `{profile}`), the media itself,
+text with the preview image or a button beside it, separators and up to five
+link buttons. Pages carry it as a
+[component embed](https://docs.discord.com/developers/link-previews/component-embeds)
+for Discord; the regular card stays for every other platform and as Discord's
+fallback. The layout travels with uploads as `embed_discord`.
 
 Any HTTP client works the same way:
 

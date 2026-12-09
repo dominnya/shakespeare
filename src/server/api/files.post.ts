@@ -11,6 +11,8 @@
  * - `type` — slug style: `classic` (default), `numbers` or `pronounceable`
  * - `length` — slug length, 3–32 (default 4)
  * - `embed`, `embed_*` — link preview settings, see `shared/utils/embed.ts`
+ * - `link` — what the returned link points at: `page` (default), `file`
+ *   (the file itself) or `audio` (the file itself for audio only)
  *
  * @returns {string} Plain-text link to the upload, which is what ShareX reads.
  */
@@ -56,10 +58,10 @@ export default defineEventHandler(async event => {
         message: "The file is empty.",
       });
 
-    const slug = await finishUpload(session, size);
+    await finishUpload(session, size);
     setResponseStatus(event, 201);
     setResponseHeader(event, "content-type", "text/plain; charset=utf-8");
-    return `${publicOrigin(event)}/${slug}`;
+    return uploadLink(publicOrigin(event), session, linkMode(getQuery(event)));
   } catch (error) {
     file.discard();
     await abortUpload(session);

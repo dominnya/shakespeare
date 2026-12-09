@@ -25,6 +25,15 @@ export default defineNuxtConfig({
   nitro: {
     // Override with NITRO_PRESET at build time (e.g. `vercel`, `node-server`)
     preset,
+    // WebAssembly for preview images (SVG & PDF rendering) is read from
+    // its packages at runtime, so they're copied along with the server.
+    // Fonts for them are in `server/assets`.
+    externals: {
+      traceInclude: [
+        "./node_modules/@resvg/resvg-wasm/index_bg.wasm",
+        "./node_modules/@hyzyla/pdfium/dist/pdfium.wasm",
+      ].map(path => fileURLToPath(new URL(path, import.meta.url))),
+    },
   },
 
   // Production server entry resolving a trustworthy client IP for rate

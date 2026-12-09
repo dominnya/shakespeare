@@ -74,6 +74,7 @@ useHead({
                   :size="post.size"
                   :width="post.width"
                   :height="post.height"
+                  :poster="posterPath(post)"
                   preview
                 />
               </NuxtLink>

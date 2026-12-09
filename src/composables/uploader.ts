@@ -2,16 +2,28 @@ import type { EmbedSettings } from "#shared/utils/embed";
 
 export type SlugType = "classic" | "pronounceable" | "numbers";
 
+/**
+ * What copied links point at: the upload's page, the file itself, or the
+ * file for audio only (Discord only plays audio from direct links).
+ */
+export type LinkMode = "page" | "audio" | "file";
+
 export interface UploaderSettings {
   slugType: SlugType;
   slugLength: number;
+  link: LinkMode;
   embed: EmbedSettings;
 }
 
 const STORAGE_KEY = "shakespeare:uploader";
 
 function defaults(): UploaderSettings {
-  return { slugType: "classic", slugLength: 4, embed: { ...DEFAULT_EMBED } };
+  return {
+    slugType: "classic",
+    slugLength: 4,
+    link: "page",
+    embed: defaultEmbed(),
+  };
 }
 
 /**
@@ -35,7 +47,8 @@ export function useUploaderSettings() {
             ? stored.slugType
             : "classic",
           slugLength: Math.min(Math.max(Number(stored.slugLength) || 4, 3), 32),
-          embed: sanitizeEmbed(stored.embed) ?? { ...DEFAULT_EMBED },
+          link: ["audio", "file"].includes(stored.link) ? stored.link : "page",
+          embed: sanitizeEmbed(stored.embed) ?? defaultEmbed(),
         };
       }
     } catch {
@@ -59,6 +72,7 @@ export function useUploaderSettings() {
   const params = computed<Record<string, string>>(() => ({
     type: settings.value.slugType,
     length: String(settings.value.slugLength),
+    ...(settings.value.link !== "page" && { link: settings.value.link }),
     ...embedToParams(settings.value.embed),
   }));
 

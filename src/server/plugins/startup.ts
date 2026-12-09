@@ -64,6 +64,12 @@ async function backfillDimensions() {
     console.info(`[shakespeare] Recorded dimensions of ${updated} upload(s)`);
 }
 
+/** Makes preview images for uploads from before they existed. */
+async function backfillPreviews() {
+  const count = await backfillThumbnails();
+  if (count) console.info(`[shakespeare] Made previews of ${count} upload(s)`);
+}
+
 /** Drops uploads abandoned for a day, now and then every hour. */
 function cleanUpAbandonedUploads() {
   const run = () =>
@@ -84,11 +90,12 @@ export default defineNitroPlugin(() => {
   const tasks = Promise.all([migrate(), prepareStorage()]).then(() => {});
   trackStartup(tasks);
   tasks
-    // Not part of readiness: the app works without dimensions
+    // Not part of readiness: the app works without dimensions & previews
     .then(() => {
       cleanUpAbandonedUploads();
       return backfillDimensions();
     })
+    .then(backfillPreviews)
     .catch(error => {
       console.error("[shakespeare] Startup failed", error);
     });

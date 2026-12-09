@@ -1,19 +1,14 @@
 <script lang="ts" setup>
 import type { EmbedSettings } from "#shared/utils/embed";
+import type { LinkMode } from "~/composables/uploader";
 
-const { sample } = defineProps<{
-  /** Upload the preview is rendered for */
-  sample: {
-    image: string | null;
-    mimetype: string;
-    extension: string;
-    size: number;
-    slug: string;
-  };
+const { slug, link } = defineProps<{
+  /** Example link code, as links look with the chosen style */
+  slug: string;
+  link: LinkMode;
 }>();
 
 const model = defineModel<EmbedSettings>({ required: true });
-const { user } = useSession();
 
 type Field = "siteName" | "author" | "title" | "description";
 
@@ -83,24 +78,8 @@ function onHexInput() {
   if (/^#[0-9a-f]{6}$/i.test(value)) model.value.color = value.toUpperCase();
 }
 
-const origin = useRequestURL().origin;
-const resolved = computed(() =>
-  resolveEmbed({
-    filename: sample.slug,
-    mimetype: sample.mimetype,
-    extension: sample.extension,
-    size: sample.size,
-    createdAt: new Date().toISOString(),
-    author: {
-      name: user.value?.name ?? "",
-      username: user.value?.username ?? null,
-    },
-    embed: model.value,
-  }),
-);
-
 function reset() {
-  model.value = { ...DEFAULT_EMBED };
+  model.value = defaultEmbed();
 }
 </script>
 <template>
@@ -226,13 +205,13 @@ function reset() {
       </div>
     </template>
 
-    <UiEmbedPreview
-      :embed="resolved"
-      :url="`${origin}/${sample.slug}`"
-      :image="sample.image"
-      :avatar="user?.image ?? null"
-      :name="user?.name || user?.username || 'You'"
+    <UiEmbedDiscordBuilder
+      v-if="model.enabled"
+      v-model="model.discord"
+      class="discord"
     />
+
+    <UiEmbedPreview :embed="model" :slug="slug" :link="link" />
 
     <button type="button" class="reset" @click="reset">
       Reset to defaults
@@ -349,6 +328,10 @@ function reset() {
   font-family ui-monospace, SFMono-Regular, Menlo, Consolas, monospace
   font-size fs-md-14
   text-transform uppercase
+
+.discord
+  padding-top ss-lg-18
+  border-top 1px dashed cs-outline
 
 .reset
   align-self flex-start

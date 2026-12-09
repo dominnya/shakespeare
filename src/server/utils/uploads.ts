@@ -37,6 +37,31 @@ export function uploadOptions(query: Record<string, unknown>): UploadOptions {
   };
 }
 
+/**
+ * What upload responses link to (`link` query parameter): the upload's
+ * page (default), the file itself (`file`), or the file for audio only
+ * (`audio`), as Discord only plays audio from direct links.
+ */
+export type LinkMode = "page" | "file" | "audio";
+
+export function linkMode(query: Record<string, unknown>): LinkMode {
+  return query.link === "file" || query.link === "audio" ? query.link : "page";
+}
+
+/** The link handed out for a finished upload. */
+export function uploadLink(
+  origin: string,
+  upload: { filename: string; extension: string; mimetype: string },
+  mode: LinkMode,
+): string {
+  const direct =
+    mode === "file" ||
+    (mode === "audio" && getMediaKind(upload.mimetype) === "audio");
+  return direct && upload.extension
+    ? `${origin}/${upload.filename}.${upload.extension}`
+    : `${origin}/${upload.filename}`;
+}
+
 export function tooLarge() {
   return createError({
     statusCode: 413,
@@ -168,9 +193,14 @@ export async function missingParts(session: Session): Promise<number[]> {
   ).filter(number => !stored.has(number));
 }
 
+/** How long finishing waits for the preview image before responding. */
+const PREVIEW_WAIT = 10_000;
+
 /**
  * Assembles the parts and records the upload, which ends the session.
  * Dimensions are read from the stored object's headers, not from memory.
+ * Then the preview image is made: waited for a while, so the link works
+ * in chats right away, and finished in the background when it takes long.
  *
  * @returns The slug the upload is reachable at.
  */
@@ -192,9 +222,10 @@ export async function finishUpload(
     session.mimetype,
   );
 
+  let id: number;
   try {
-    await db.transaction().execute(async trx => {
-      await trx
+    id = await db.transaction().execute(async trx => {
+      const { id } = await trx
         .insertInto("upload")
         .values({
           filename: session.filename,
@@ -209,16 +240,20 @@ export async function finishUpload(
           height: dimensions?.height ?? null,
           embed: session.embed ? JSON.stringify(session.embed) : null,
         })
-        .execute();
+        .returning("id")
+        .executeTakeFirstOrThrow();
       await trx
         .deleteFrom("upload_session")
         .where("id", "=", session.id)
         .execute();
+      return id;
     });
   } catch (error) {
     await deleteObjects([session.key]);
     throw error;
   }
+
+  await ensureProcessed(id, null, PREVIEW_WAIT);
   return session.filename;
 }
 
@@ -315,6 +350,11 @@ export function selectUploads() {
       "upload.width",
       "upload.height",
       "upload.embed",
+      "upload.thumbnail_key",
+      "upload.thumbnail_width",
+      "upload.thumbnail_height",
+      "upload.details",
+      "upload.processed_at",
       "user.id as author_id",
       "user.name as author_name",
       "user.username as author_username",
@@ -353,6 +393,15 @@ export function toUploadItem(
     type: row.type,
     createdAt: row.created_at.toISOString(),
     embed: sanitizeEmbed(row.embed),
+    thumbnail:
+      row.thumbnail_key && row.thumbnail_width && row.thumbnail_height
+        ? {
+            width: row.thumbnail_width,
+            height: row.thumbnail_height,
+            type: thumbnailType(row.thumbnail_key),
+          }
+        : null,
+    details: sanitizeDetails(row.details),
     views: Number(row.views ?? 0),
     author: {
       id: row.author_id,
@@ -361,4 +410,17 @@ export function toUploadItem(
       image: row.author_image,
     },
   };
+}
+
+/** Validates stored details, keeping known positive numbers only. */
+export function sanitizeDetails(value: unknown): UploadDetails | null {
+  if (!value || typeof value !== "object") return null;
+  const input = value as Record<string, unknown>;
+  const details: UploadDetails = {};
+  for (const key of ["duration", "pages", "files"] as const) {
+    const number = input[key];
+    if (typeof number === "number" && Number.isFinite(number) && number > 0)
+      details[key] = number;
+  }
+  return Object.keys(details).length ? details : null;
 }

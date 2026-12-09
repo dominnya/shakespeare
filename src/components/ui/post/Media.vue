@@ -26,6 +26,7 @@ const {
   width,
   height,
   preview = false,
+  poster,
 } = defineProps<{
   /** URL of the raw upload */
   src: string;
@@ -39,6 +40,8 @@ const {
   height?: number | null;
   /** Feed thumbnails: no playback controls, shortened text, cropped extremes */
   preview?: boolean;
+  /** Still frame shown before a video plays */
+  poster?: string | null;
 }>();
 
 const kind = computed(() => getMediaKind(mimetype));
@@ -103,12 +106,14 @@ const truncated = computed(
     decoding="async"
   />
   <div v-else-if="kind === 'video'" class="media video-wrapper">
+    <!-- Without a poster, previews show the frame at 0.1 s instead -->
     <video
-      :src="preview ? `${src}#t=0.1` : src"
+      :src="preview && !poster ? `${src}#t=0.1` : src"
+      :poster="poster ?? undefined"
       :controls="!preview"
       :muted="preview"
       :style="aspect"
-      preload="metadata"
+      :preload="preview && poster ? 'none' : 'metadata'"
       playsinline
       class="video"
       :class="{ preview }"

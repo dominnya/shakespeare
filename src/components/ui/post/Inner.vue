@@ -60,6 +60,7 @@ const profile = computed(() =>
         :size="upload.size"
         :width="upload.width"
         :height="upload.height"
+        :poster="posterPath(upload)"
         preview
       />
       <UiPostInfo

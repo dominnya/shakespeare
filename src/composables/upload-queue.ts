@@ -86,7 +86,8 @@ async function drain() {
           params,
           onProgress: progress => (item.progress = progress),
         });
-        item.path = new URL(item.url).pathname;
+        // Direct links (`/slug.ext`) are the file, the page is `/slug`
+        item.path = new URL(item.url).pathname.replace(/\.[^/]*$/, "");
         item.status = "done";
       } catch (cause) {
         item.error = errorMessage(cause);

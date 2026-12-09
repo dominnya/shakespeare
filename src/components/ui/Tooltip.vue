@@ -34,14 +34,22 @@ const displayArrow = computed(() => (withArrow ? 1 : 0));
     display flex
     align-items center
 
-    transition opacity .3s ease
+    // Hidden tooltips collapse once faded out: positioned past the edge,
+    // they'd make the page scroll sideways on narrow screens
+    max-width 0
+    overflow hidden
+    transition opacity .3s ease, max-width 0s linear .3s
     opacity 0
 
     &.active
+      max-width 100vw
+      overflow visible
       transition opacity .3s ease
       opacity 1
 
   &:hover .tooltip-content.hoverable
+    max-width 100vw
+    overflow visible
     transition opacity .3s ease
     opacity 1
 
