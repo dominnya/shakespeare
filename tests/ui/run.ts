@@ -137,6 +137,8 @@ if (setup.needsSetup) {
   await context.close();
 }
 
+let largeImagePath = "";
+
 const longXlsxName =
   "report-f3c3e269-66d2-4b1a-9c3e-6b0a1f2e9d77-quarterly-final-v2.xlsx";
 
@@ -159,7 +161,8 @@ for (const [device, viewport] of Object.entries(viewports)) {
   let fileCardPath = "";
 
   if (device === "desktop") {
-    // Mixed uploads: wide, tall & square images, a long-named spreadsheet, text
+    // Mixed uploads: wide, tall, square & large images, a long-named
+    // spreadsheet, text
     await page.goto("/upload");
     await page.waitForLoadState("networkidle");
     check(
@@ -181,6 +184,11 @@ for (const [device, viewport] of Object.entries(viewports)) {
         name: "square.png",
         mimeType: "image/png",
         buffer: await picture(page, 420, 420),
+      },
+      {
+        name: "large.png",
+        mimeType: "image/png",
+        buffer: await picture(page, 2400, 1600),
       },
       {
         name: longXlsxName,
@@ -209,6 +217,8 @@ for (const [device, viewport] of Object.entries(viewports)) {
     );
     fileCardPath =
       uploaded.find(item => item.name === longXlsxName)?.path ?? "";
+    largeImagePath =
+      uploaded.find(item => item.name === "large.png")?.path ?? "";
 
     // A slow upload: its progress shows beside the Upload icon, closing the
     // tab asks first, and it carries on while browsing other pages
@@ -666,6 +676,127 @@ for (const [device, viewport] of Object.entries(viewports)) {
       "media page shows the original name",
     );
     await shoot(page, `${device}-media-file`);
+  }
+
+  // Images open in a Telegram-like viewer
+  if (largeImagePath) {
+    await page.goto(largeImagePath);
+    await page.waitForLoadState("networkidle");
+    const isOpen = () => page.$eval(".viewer", el => el.matches(".show"));
+    const percent = async () =>
+      Number((await page.textContent(".viewer .scale"))?.replace(/\D/g, ""));
+    const box = async () =>
+      (await page.locator(".viewer .image").boundingBox())!;
+    const settled = () => page.waitForTimeout(350);
+
+    await page.click("img[role=button]");
+    await page.waitForSelector(".viewer.show");
+    await settled();
+    const fitted = Math.round(
+      Math.min(
+        1,
+        (viewport.width - 32) / 2400,
+        (viewport.height - 128) / 1600,
+      ) * 100,
+    );
+    check(
+      (await percent()) === fitted,
+      `viewer fits the image at ${fitted}%: ${await percent()}%`,
+    );
+    check(
+      await page.evaluate(
+        () => getComputedStyle(document.documentElement).overflow === "hidden",
+      ),
+      "the page behind the viewer doesn't scroll",
+    );
+    await page.screenshot({ path: join(outDir, `${device}-viewer.png`) });
+
+    if (device === "desktop") {
+      await page.keyboard.press("Equal");
+      await settled();
+      check(
+        (await percent()) === Math.round(fitted * Math.SQRT2),
+        "+ zooms in",
+      );
+
+      const before = await box();
+      const at = {
+        x: before.x + before.width * 0.3,
+        y: before.y + before.height * 0.6,
+      };
+      await page.mouse.move(at.x, at.y);
+      await page.mouse.wheel(0, -100);
+      await settled();
+      const after = await box();
+      check(
+        after.width > before.width * 1.3 &&
+          Math.abs((at.x - after.x) / after.width - 0.3) < 0.01 &&
+          Math.abs((at.y - after.y) / after.height - 0.6) < 0.01,
+        `wheel zooms around the cursor: ${JSON.stringify({ before, after })}`,
+      );
+      await page.screenshot({
+        path: join(outDir, `${device}-viewer-zoomed.png`),
+      });
+
+      await page.keyboard.press("Digit0");
+      await settled();
+      check((await percent()) === fitted, "0 fits a zoomed image");
+      await page.keyboard.press("Control+Digit0");
+      await settled();
+      check((await percent()) === 100, "Ctrl+0 shows the actual size");
+
+      const start = await box();
+      await page.mouse.move(640, 430);
+      await page.mouse.down();
+      await page.mouse.move(340, 230, { steps: 5 });
+      await page.mouse.up();
+      const moved = await box();
+      check(
+        Math.abs(moved.x - start.x + 300) < 1 &&
+          Math.abs(moved.y - start.y + 200) < 1 &&
+          (await isOpen()),
+        `dragging pans: ${JSON.stringify({ start, moved })}`,
+      );
+
+      await page.mouse.dblclick(640, 430);
+      await settled();
+      check((await percent()) === fitted, "double click fits again");
+
+      await page.keyboard.press("Control+KeyC");
+      await page.waitForSelector(".toast:has-text('Image copied')");
+      check(
+        (
+          await page.evaluate(async () =>
+            (await navigator.clipboard.read()).flatMap(item => item.types),
+          )
+        ).includes("image/png"),
+        "Ctrl+C copies the image",
+      );
+      const [saved] = await Promise.all([
+        page.waitForEvent("download"),
+        page.keyboard.press("Control+KeyS"),
+      ]);
+      check(
+        saved.suggestedFilename().endsWith(".png"),
+        `Ctrl+S downloads the image: ${saved.suggestedFilename()}`,
+      );
+
+      await page.keyboard.press("Escape");
+      await settled();
+      check(
+        !(await isOpen()) &&
+          (await page.evaluate(() =>
+            document.activeElement?.matches("img[role=button]"),
+          )),
+        "Escape closes the viewer & refocuses the image",
+      );
+      await page.keyboard.press("Enter");
+      await page.waitForSelector(".viewer.show");
+    }
+
+    await page.mouse.click(8, viewport.height - 8);
+    await settled();
+    check(!(await isOpen()), `backdrop click closes the viewer on ${device}`);
   }
 
   // Media page actions live in the menu next to the author

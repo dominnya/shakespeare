@@ -36,13 +36,6 @@ async function copy(path: string, message: string) {
   }
 }
 
-function download() {
-  const link = document.createElement("a");
-  link.href = `${raw.value}?download`;
-  link.download = name.value;
-  link.click();
-}
-
 const menu = computed<MenuItem[]>(() => [
   {
     label: "Copy link",
@@ -54,7 +47,11 @@ const menu = computed<MenuItem[]>(() => [
     icon: PhLinkSimple,
     action: () => copy(raw.value, "Direct link copied"),
   },
-  { label: "Download", icon: PhDownloadSimple, action: download },
+  {
+    label: "Download",
+    icon: PhDownloadSimple,
+    action: () => downloadUpload(raw.value, name.value),
+  },
   ...(canDelete.value
     ? [
         {

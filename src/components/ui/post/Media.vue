@@ -88,23 +88,37 @@ onMounted(() => {
   if (kind.value === "text") loadText();
 });
 
+const viewing = ref(false);
+
 const truncated = computed(
   () => text.value !== null && size != null && size > textLimit.value,
 );
 </script>
 <template>
-  <img
-    v-if="kind === 'image'"
-    :src="src"
-    :alt="name ?? ''"
-    :width="width ?? undefined"
-    :height="height ?? undefined"
-    :style="aspect"
-    class="media image"
-    :class="{ preview }"
-    loading="lazy"
-    decoding="async"
-  />
+  <template v-if="kind === 'image'">
+    <img
+      :src="src"
+      :alt="name ?? ''"
+      :width="width ?? undefined"
+      :height="height ?? undefined"
+      :style="aspect"
+      class="media image"
+      :class="{ preview }"
+      :role="preview ? undefined : 'button'"
+      :tabindex="preview ? undefined : 0"
+      loading="lazy"
+      decoding="async"
+      @click="viewing = !preview"
+      @keydown.enter.space.prevent="viewing = !preview"
+    />
+    <UiOverlayViewer
+      v-if="!preview"
+      :show="viewing"
+      :src="src"
+      :name="name"
+      @close="viewing = false"
+    />
+  </template>
   <div v-else-if="kind === 'video'" class="media video-wrapper">
     <!-- Without a poster, previews show the frame at 0.1 s instead -->
     <video
@@ -168,6 +182,13 @@ const truncated = computed(
   &.preview
     max-height none
     object-fit cover
+
+  &[role=button]
+    cursor zoom-in
+
+    &:focus-visible
+      outline 2px solid cs-dimmed
+      outline-offset 2px
 
 .video-wrapper
   position relative
