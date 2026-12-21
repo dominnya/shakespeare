@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { chromium, type Page } from "playwright-core";
 
 import { decodeDiscordLayout } from "../../src/shared/utils/discord";
+import { addDays, dayOf, startOfDay } from "../../src/utils/calendar";
 
 const baseURL = process.env.BASE_URL ?? "http://localhost:3000";
 const username = process.env.UI_USERNAME ?? "admin";
@@ -68,6 +69,26 @@ const viewports = {
 
 function check(condition: unknown, message: string) {
   if (!condition) problems.push(`[check] ${message}`);
+}
+
+/** Whether the page's title comes to match within a few seconds. */
+function titleMatches(page: Page, pattern: RegExp, timeout = 5000) {
+  return page
+    .waitForFunction(
+      source => new RegExp(source).test(document.title),
+      pattern.source,
+      { timeout },
+    )
+    .then(
+      () => true,
+      () => false,
+    );
+}
+
+/** Upload percentage in the tab title, if any. */
+async function titlePercent(page: Page) {
+  const match = /^↑ (\d+)% · /.exec(await page.title());
+  return match ? Number(match[1]) : undefined;
 }
 
 const generator = await browser.newPage();
@@ -239,6 +260,11 @@ for (const [device, viewport] of Object.entries(viewports)) {
       },
     ]);
     await page.waitForSelector("#toolbar .upload-progress");
+    check(
+      await titleMatches(page, /^↑ \d+% · Upload · Shakespeare$/),
+      `the tab title counts the upload: ${await page.title()}`,
+    );
+    const startPercent = (await titlePercent(page)) ?? 0;
 
     // Chrome only asks about leaving pages the user interacted with
     await page.locator(".upload").click({ position: { x: 5, y: 5 } });
@@ -257,6 +283,26 @@ for (const [device, viewport] of Object.entries(viewports)) {
       await page.$("#toolbar .upload-progress"),
       "upload progress stays in the navbar on other pages",
     );
+    check(
+      await titleMatches(page, /^↑ \d+% · Search · Shakespeare$/),
+      `the tab title keeps counting on other pages: ${await page.title()}`,
+    );
+    check(
+      await page
+        .waitForFunction(
+          start => {
+            const match = /^↑ (\d+)% · /.exec(document.title);
+            return match && Number(match[1]) > start;
+          },
+          startPercent,
+          { timeout: 15_000 },
+        )
+        .then(
+          () => true,
+          () => false,
+        ),
+      `the tab title's percentage goes up from ${startPercent}%`,
+    );
     await page.click("#toolbar a[href='/upload']");
     await page.waitForFunction(
       count => document.querySelectorAll(".item .link").length === count,
@@ -270,6 +316,10 @@ for (const [device, viewport] of Object.entries(viewports)) {
     await page.waitForSelector("#toolbar .upload-progress", {
       state: "detached",
     });
+    check(
+      await titleMatches(page, /^Upload · Shakespeare$/),
+      `the tab title is back to normal once done: ${await page.title()}`,
+    );
     await throttle(-1);
 
     // Settings: the avatar sits above the tabs and applies once picked
@@ -877,6 +927,99 @@ for (const [device, viewport] of Object.entries(viewports)) {
   await page.fill("input[type=search]", "ui");
   await page.click("button[aria-label=Filters]");
   await shoot(page, `${device}-search-filter`);
+
+  // Dates come from a calendar that opens on today, future days disabled
+  const today = dayOf(new Date());
+  const calendar = "[role=dialog][aria-label=Calendar]";
+  await page.click("#filter-from");
+  await page.waitForSelector(`${calendar} [data-day]`);
+  check(
+    (await page.evaluate(() =>
+      document.activeElement?.getAttribute("data-day"),
+    )) === today,
+    "the calendar opens with focus on today",
+  );
+  check(
+    (await page.getAttribute(`${calendar} [aria-current=date]`, "data-day")) ===
+      today,
+    "today is marked",
+  );
+  const tomorrow = await page.$(
+    `${calendar} [data-day="${addDays(today, 1)}"]`,
+  );
+  check(
+    !tomorrow || (await tomorrow.getAttribute("aria-disabled")) === "true",
+    "future days can't be picked",
+  );
+  check(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+    `the open calendar doesn't scroll the page sideways on ${device}`,
+  );
+  await shoot(page, `${device}-search-calendar`);
+
+  await page.keyboard.press("Escape");
+  await page.waitForSelector(calendar, { state: "detached" });
+  check(
+    await page.isVisible(".dropdown.show"),
+    "Escape closes the calendar but not the filters",
+  );
+
+  // Keyboard: a week back, picked with Enter
+  const weekAgo = addDays(today, -7);
+  await page.click("#filter-from");
+  await page.waitForSelector(`${calendar} [data-day]`);
+  await page.keyboard.press("ArrowUp");
+  const fromRequest = page.waitForRequest(request =>
+    request.url().includes("/api/search?"),
+  );
+  await page.keyboard.press("Enter");
+  const fromQuery = new URL((await fromRequest).url()).searchParams;
+  check(
+    fromQuery.get("from") === startOfDay(weekAgo).toISOString(),
+    `searches from the start of the picked day: ${fromQuery.get("from")}`,
+  );
+  check(
+    (await page.textContent("#filter-from .value"))?.trim() ===
+      new Intl.DateTimeFormat("en-US", { dateStyle: "medium" }).format(
+        startOfDay(weekAgo),
+      ),
+    "the picked day shows on the trigger",
+  );
+  check(
+    (await page.textContent(".filter .count"))?.trim() === "1",
+    "a date range counts as one filter",
+  );
+
+  // `To` can't go before `From`; Today ends the range at midnight
+  await page.click("#filter-to");
+  await page.waitForSelector(`${calendar} [data-day]`);
+  check(
+    (await page.getAttribute(
+      `${calendar} [data-day="${addDays(weekAgo, -1)}"]`,
+      "aria-disabled",
+    )) === "true",
+    "days before From can't be picked as To",
+  );
+  const toRequest = page.waitForRequest(request =>
+    request.url().includes("/api/search?"),
+  );
+  await page.click(`${calendar} .action:has-text('Today')`);
+  const toQuery = new URL((await toRequest).url()).searchParams;
+  check(
+    toQuery.get("to") === startOfDay(today, 1).toISOString() &&
+      toQuery.get("from") === fromQuery.get("from"),
+    `the range ends where the last day does: ${toQuery}`,
+  );
+  await shoot(page, `${device}-search-dates`);
+
+  await page.click(".footer button:has-text('Clear')");
+  check(
+    (await page.textContent("#filter-from .value"))?.trim() === "Any date" &&
+      !(await page.$(".filter .count")),
+    "Clear resets the dates",
+  );
 
   await context.close();
 }

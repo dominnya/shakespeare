@@ -13,11 +13,18 @@ function toInteger(value: unknown, fallback: number): number {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
+function toDate(value: unknown): Date | undefined {
+  if (typeof value !== "string" || !value) return undefined;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? undefined : date;
+}
+
 /**
  * ## Search uploads
  *
  * Newest first. Regular users only ever see their own uploads,
- * administrators see everyone's.
+ * administrators see everyone's. `from` (inclusive) and `to` (exclusive)
+ * narrow it down to uploads made in between.
  */
 export default defineEventHandler(async (event): Promise<UploadItem[]> => {
   const user = await requireUser(event);
@@ -37,6 +44,8 @@ export default defineEventHandler(async (event): Promise<UploadItem[]> => {
     typeof query.kind === "string" && query.kind in kinds
       ? (query.kind as MediaKind)
       : undefined;
+  const from = toDate(query.from);
+  const to = toDate(query.to);
 
   let search = selectUploads()
     .orderBy("upload.created_at", "desc")
@@ -46,6 +55,8 @@ export default defineEventHandler(async (event): Promise<UploadItem[]> => {
 
   if (!isAdmin(user)) search = search.where("upload.author_id", "=", user.id);
   if (username) search = search.where("user.username", "=", username);
+  if (from) search = search.where("upload.created_at", ">=", from);
+  if (to) search = search.where("upload.created_at", "<", to);
 
   if (filename) {
     const pattern = `%${escapeLike(filename)}%`;

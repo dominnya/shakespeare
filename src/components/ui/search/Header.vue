@@ -6,6 +6,9 @@ import type { MediaKind } from "#shared/types/api";
 const query = defineModel<string>("query", { default: "" });
 const kind = defineModel<MediaKind | undefined>("kind");
 const username = defineModel<string>("username", { default: "" });
+/** Days uploaded between, both included, as `YYYY-MM-DD` */
+const from = defineModel<string | undefined>("from");
+const to = defineModel<string | undefined>("to");
 
 const { isAdmin } = useSession();
 const filterModalOpened = ref(false);
@@ -29,8 +32,14 @@ const kinds: { label: string; value: MediaKind | undefined }[] = [
 ];
 
 const activeFilters = computed(
-  () => Number(!!kind.value) + Number(!!username.value),
+  () =>
+    Number(!!kind.value) +
+    Number(!!username.value) +
+    Number(!!(from.value || to.value)),
 );
+
+// Nothing is uploaded in the future
+const today = dayOf(new Date());
 
 const usernameDraft = ref(username.value);
 function applyUsername() {
@@ -39,6 +48,8 @@ function applyUsername() {
 
 function clearFilters() {
   kind.value = undefined;
+  from.value = undefined;
+  to.value = undefined;
   username.value = "";
   usernameDraft.value = "";
 }
@@ -85,6 +96,20 @@ function clearFilters() {
             >
               {{ option.label }}
             </button>
+          </div>
+        </div>
+        <div class="group">
+          <span class="label">Date</span>
+          <div class="dates">
+            <label class="bound" for="filter-from">From</label>
+            <UiDatePicker id="filter-from" v-model="from" :max="to ?? today" />
+            <label class="bound" for="filter-to">To</label>
+            <UiDatePicker
+              id="filter-to"
+              v-model="to"
+              :min="from"
+              :max="today"
+            />
           </div>
         </div>
         <form v-if="isAdmin" class="group" @submit.prevent="applyUsername">
@@ -167,6 +192,16 @@ function clearFilters() {
   .label
     font-size fs-md-14
     color cs-dimmed
+
+  .dates
+    display grid
+    grid-template-columns auto 1fr
+    align-items center
+    gap ss-sm-10 ss-md-12
+
+  .bound
+    font-size fs-md-15
+    color cs-secondary
 
   .chips
     display flex

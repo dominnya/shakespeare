@@ -1,7 +1,21 @@
 <script lang="ts" setup>
-useHead({
-  titleTemplate: title => (title ? `${title} · Shakespeare` : "Shakespeare"),
-});
+// Uploads go on while browsing, or from another tab: the title counts along
+const { active: uploading, progress: uploadProgress } = useUploadQueue();
+const uploadPercent = computed(() =>
+  uploading.value ? Math.round(uploadProgress.value * 100) : undefined,
+);
+
+// Computed as a whole, as reads inside the template function aren't tracked
+useHead(
+  computed(() => {
+    const prefix =
+      uploadPercent.value === undefined ? "" : `↑ ${uploadPercent.value}% · `;
+    return {
+      titleTemplate: (title?: string) =>
+        `${prefix}${title ? `${title} · Shakespeare` : "Shakespeare"}`,
+    };
+  }),
+);
 </script>
 <template>
   <NuxtRouteAnnouncer />

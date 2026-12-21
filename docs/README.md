@@ -20,7 +20,7 @@
 - **Preview images for every file** — video poster frames, PDF first pages,
   audio cover art & waveforms, code snippets, archive contents and document
   cards, so any link shows something in a chat
-- **Feed, search & profiles** — infinite scrolling, filters by type and
+- **Feed, search & profiles** — infinite scrolling, filters by type, date and
   uploader, weekly view statistics
 - **Admin dashboard** — instance statistics, create users, change roles, ban,
   reset passwords, delete users together with their files

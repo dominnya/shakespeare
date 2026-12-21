@@ -71,6 +71,10 @@ export interface SearchQuery {
   /** Only uploads by this user (admins only for other users) */
   username?: string;
   kind?: MediaKind;
+  /** Uploaded at or after this instant (ISO 8601) */
+  from?: string;
+  /** Uploaded before this instant (ISO 8601) */
+  to?: string;
 }
 
 /**

@@ -5,6 +5,8 @@ const {
   username,
   filename = "",
   kind,
+  from,
+  to,
   quantity = 10,
   idle = false,
 } = defineProps<{
@@ -13,6 +15,10 @@ const {
   /** Search query */
   filename?: string;
   kind?: MediaKind;
+  /** Uploaded at or after this instant (ISO 8601) */
+  from?: string;
+  /** Uploaded before this instant (ISO 8601) */
+  to?: string;
   /** Uploads per page */
   quantity?: number;
   /** Nothing to search for yet, don't fetch */
@@ -26,6 +32,8 @@ function query(page: number) {
     username,
     filename: filename || undefined,
     kind,
+    from,
+    to,
   };
 }
 
@@ -37,7 +45,7 @@ const { data: firstPage, error: firstError } = await useFetch<UploadItem[]>(
   "/api/search",
   {
     query: query(1),
-    key: `uploads:${username ?? ""}:${filename}:${kind ?? ""}`,
+    key: `uploads:${username ?? ""}:${filename}:${kind ?? ""}:${from ?? ""}:${to ?? ""}`,
     watch: false,
     immediate: !idle,
   },
@@ -95,7 +103,7 @@ function reset() {
   loadMore();
 }
 
-watch(() => [username, filename, kind, idle], reset);
+watch(() => [username, filename, kind, from, to, idle], reset);
 
 const sentinel = ref<HTMLElement | null>(null);
 let observer: IntersectionObserver | undefined;

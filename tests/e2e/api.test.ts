@@ -251,6 +251,33 @@ describe("uploads", () => {
     expect(wildcard).toEqual([]);
   });
 
+  test("search filters by upload time", async () => {
+    const search = (range: string): Promise<UploadItem[]> =>
+      admin.request(`/api/search?quantity=50&${range}`).then(r => r.json());
+    const [newest] = await search("");
+    expect(newest).toBeDefined();
+    const at = new Date(newest!.createdAt).getTime();
+    const iso = (time: number) =>
+      encodeURIComponent(new Date(time).toISOString());
+
+    // `from` is inclusive, `to` exclusive
+    const inclusive = await search(`from=${iso(at)}&to=${iso(at + 1)}`);
+    expect(inclusive.map(item => item.id)).toContain(newest!.id);
+    expect(
+      inclusive.every(item => new Date(item.createdAt).getTime() === at),
+    ).toBe(true);
+    const before = await search(`to=${iso(at)}`);
+    expect(before.map(item => item.id)).not.toContain(newest!.id);
+    expect(before.every(item => new Date(item.createdAt).getTime() < at)).toBe(
+      true,
+    );
+
+    expect(await search(`from=${iso(Date.now() + 864e5)}`)).toEqual([]);
+    // Unreadable dates are ignored like other unknown filters
+    const ignored = await search("from=nope&to=nope");
+    expect(ignored.map(item => item.id)).toContain(newest!.id);
+  });
+
   test("statistics are private to their owner", async () => {
     const range = `from=${new Date(Date.now() - 864e5).toISOString()}&to=${new Date(Date.now() + 864e5).toISOString()}`;
     const own = await admin.request(`/api/views?${range}&tz=Europe/Berlin`);
