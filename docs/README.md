@@ -12,8 +12,9 @@
 - **ShareX uploads** — generate an API key and download a ready-made `.sxcu`
   config from the settings page
 - **Browser uploads** — drag & drop, multiple files, paste from the clipboard
-- **Shareable media pages** — images, video (with seeking), audio, text
-  previews and file cards; original file names stay private
+- **Shareable media pages** — images, video & audio in a themed player
+  (keyboard shortcuts, fullscreen, picture-in-picture, speed), text previews
+  and file cards; original file names stay private
 - **Custom link previews** — configure how links render on Discord, Telegram
   and other chats, with a live preview for ten platforms and a builder for
   custom Discord layouts
@@ -37,6 +38,7 @@
 | Database                  | PostgreSQL via [Kysely](https://kysely.dev)                                    |
 | Storage                   | Any S3-compatible service, through Bun's native S3 client                      |
 | Security                  | [nuxt-security](https://nuxt-security.vercel.app)                              |
+| Media player              | [Video.js 10](https://videojs.org) custom elements, styled with the theme      |
 
 ## Install
 

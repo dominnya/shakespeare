@@ -51,10 +51,19 @@ export default defineNuxtConfig({
     strict: true,
   },
 
+  vue: {
+    compilerOptions: {
+      // Video.js 10 player parts (see components/ui/Player.vue)
+      isCustomElement: tag => /^(video|audio)-player$|^media-/.test(tag),
+    },
+  },
+
   security: {
     headers: {
       // External avatars don't send CORP headers
       crossOriginEmbedderPolicy: false,
+      // Off by default, which also greys out the players' fullscreen button
+      permissionsPolicy: { fullscreen: ["self"] },
       contentSecurityPolicy: {
         "img-src": ["'self'", "data:", "blob:", "https:"],
         "media-src": ["'self'", "blob:"],

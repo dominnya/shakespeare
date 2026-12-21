@@ -18,6 +18,7 @@ const baseURL = process.env.BASE_URL ?? "http://localhost:3000";
 const username = process.env.UI_USERNAME ?? "admin";
 const password = process.env.UI_PASSWORD ?? "correct-horse-battery";
 const outDir = join(import.meta.dir, "screenshots");
+const fixtures = join(import.meta.dir, "../e2e/fixtures");
 
 await mkdir(outDir, { recursive: true });
 
@@ -321,6 +322,91 @@ for (const [device, viewport] of Object.entries(viewports)) {
       `the tab title is back to normal once done: ${await page.title()}`,
     );
     await throttle(-1);
+
+    // Video & audio play in Shakespeare's own Video.js player
+    await page.goto("/upload");
+    await page.waitForLoadState("networkidle");
+    await page.setInputFiles(
+      "input[type=file]",
+      ["clip.mp4", "tone.mp3"].map(name => join(fixtures, name)),
+    );
+    const linkOf = (name: string) =>
+      page
+        .waitForFunction(
+          name =>
+            [...document.querySelectorAll(".item")]
+              .find(item => item.querySelector(".name")?.textContent === name)
+              ?.querySelector(".link")
+              ?.getAttribute("href"),
+          name,
+          { timeout: 30_000 },
+        )
+        .then(handle => handle.jsonValue() as Promise<string>);
+    const [videoPath, audioPath] = await Promise.all(
+      ["clip.mp4", "tone.mp3"].map(linkOf),
+    );
+
+    await page.goto(videoPath);
+    await page.waitForLoadState("networkidle");
+    check(
+      await page.isVisible(".player .start"),
+      "videos open on a play button",
+    );
+    check(
+      await page.$eval(
+        ".player .fullscreen",
+        el => !(el as HTMLElement).hidden,
+      ),
+      "the video player can go fullscreen",
+    );
+    await shoot(page, "desktop-player-video");
+    await page.click(".player .start");
+    await page.waitForSelector(".controls .play[data-started]");
+    check(
+      await page.evaluate(
+        () => !!document.activeElement?.closest("media-container"),
+      ),
+      "focus stays in the player once it plays",
+    );
+    await page.keyboard.press("m");
+    check(
+      await page
+        .waitForSelector(".player .mute[data-muted]", { timeout: 2000 })
+        .then(
+          () => true,
+          () => false,
+        ),
+      "m mutes the video",
+    );
+
+    await page.goto(audioPath);
+    await page.waitForLoadState("networkidle");
+    await page.click(".controls .play");
+    check(
+      await page
+        .waitForFunction(
+          () => (document.querySelector("audio")?.currentTime ?? 0) > 0,
+          null,
+          { timeout: 5000 },
+        )
+        .then(
+          () => true,
+          () => false,
+        ),
+      "the audio player plays",
+    );
+    await shoot(page, "desktop-player-audio");
+
+    // In grids, where players have no room, audio shows as a file card
+    await page.goto(`/@${username}`);
+    await page.waitForLoadState("networkidle");
+    check(
+      await page
+        .locator(".masonry .file", { hasText: "tone.mp3" })
+        .first()
+        .isVisible(),
+      "audio uploads show up in the profile grid",
+    );
 
     // Settings: the avatar sits above the tabs and applies once picked
     await page.goto("/settings");

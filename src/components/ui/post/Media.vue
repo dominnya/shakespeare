@@ -119,28 +119,26 @@ const truncated = computed(
       @close="viewing = false"
     />
   </template>
+  <LazyUiPlayer
+    v-else-if="!preview && (kind === 'video' || kind === 'audio')"
+    :kind="kind"
+    :src="src"
+    :poster="poster"
+    :ratio="width && height ? width / height : undefined"
+  />
   <div v-else-if="kind === 'video'" class="media video-wrapper">
     <!-- Without a poster, previews show the frame at 0.1 s instead -->
     <video
-      :src="preview && !poster ? `${src}#t=0.1` : src"
+      :src="poster ? src : `${src}#t=0.1`"
       :poster="poster ?? undefined"
-      :controls="!preview"
-      :muted="preview"
       :style="aspect"
-      :preload="preview && poster ? 'none' : 'metadata'"
+      :preload="poster ? 'none' : 'metadata'"
+      muted
       playsinline
       class="video"
-      :class="{ preview }"
     />
-    <PhPlayCircle v-if="preview" :size="56" weight="fill" class="play" />
+    <PhPlayCircle :size="56" weight="fill" class="play" />
   </div>
-  <audio
-    v-else-if="kind === 'audio'"
-    :src="src"
-    :controls="!preview"
-    preload="metadata"
-    class="audio"
-  />
   <div v-else-if="kind === 'text'" class="media text" :class="{ preview }">
     <pre>{{ text ?? "Loading…" }}</pre>
     <span v-if="truncated && !preview" class="truncated">
@@ -148,6 +146,7 @@ const truncated = computed(
       <a :href="src" target="_blank" rel="noopener">open the full file</a>
     </span>
   </div>
+  <!-- Audio previews too: without controls there's nothing to see -->
   <div v-else class="media file">
     <component
       :is="icons[file.category]"
@@ -196,12 +195,8 @@ const truncated = computed(
 
   .video
     width 100%
-    max-height 80vh
     background-color black
-
-    &.preview
-      max-height none
-      object-fit cover
+    object-fit cover
 
   .play
     position absolute
@@ -211,10 +206,6 @@ const truncated = computed(
     color rgba(255, 255, 255, .85)
     pointer-events none
     filter drop-shadow(0 2px 6px rgba(0, 0, 0, .5))
-
-.audio
-  display block
-  width 100%
 
 .text
   pre

@@ -27,6 +27,7 @@
     "@hyzyla/pdfium": "3.0.1",
     "@phosphor-icons/vue": "^2.2.1",
     "@resvg/resvg-wasm": "2.6.2",
+    "@videojs/html": "^10.10.0",
     "better-auth": "^1.7.29",
     "busboy": "^1.6.0",
     "chart.js": "^4.6.2",
