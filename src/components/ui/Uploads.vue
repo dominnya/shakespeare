@@ -8,21 +8,19 @@ const {
   from,
   to,
   quantity = 10,
-  idle = false,
 } = defineProps<{
-  /** Only uploads by this user */
-  username?: string;
+  /** Only uploads by these users */
+  username?: string | string[];
   /** Search query */
   filename?: string;
-  kind?: MediaKind;
+  /** Only uploads of these kinds */
+  kind?: MediaKind | MediaKind[];
   /** Uploaded at or after this instant (ISO 8601) */
   from?: string;
   /** Uploaded before this instant (ISO 8601) */
   to?: string;
   /** Uploads per page */
   quantity?: number;
-  /** Nothing to search for yet, don't fetch */
-  idle?: boolean;
 }>();
 
 function query(page: number) {
@@ -37,6 +35,9 @@ function query(page: number) {
   };
 }
 
+/** One per set of filters, which a change of starts over */
+const filters = () => `uploads:${JSON.stringify(query(1))}`;
+
 // Has to run before the first await to reach template refs
 defineExpose({ reset, remove });
 
@@ -45,9 +46,8 @@ const { data: firstPage, error: firstError } = await useFetch<UploadItem[]>(
   "/api/search",
   {
     query: query(1),
-    key: `uploads:${username ?? ""}:${filename}:${kind ?? ""}:${from ?? ""}:${to ?? ""}`,
+    key: filters(),
     watch: false,
-    immediate: !idle,
   },
 );
 
@@ -69,7 +69,7 @@ let generation = 0;
 let sentinelVisible = false;
 
 async function loadMore() {
-  if (idle || status.value === "loading" || status.value === "done") return;
+  if (status.value === "loading" || status.value === "done") return;
 
   const current = generation;
   status.value = "loading";
@@ -103,7 +103,7 @@ function reset() {
   loadMore();
 }
 
-watch(() => [username, filename, kind, from, to, idle], reset);
+watch(filters, reset);
 
 const sentinel = ref<HTMLElement | null>(null);
 let observer: IntersectionObserver | undefined;
@@ -127,46 +127,39 @@ function remove(id: number) {
 }
 </script>
 <template>
-  <div v-if="idle">
-    <slot name="idle">
-      <span class="center">Nothing just yet...</span>
+  <div class="posts" v-bind="$attrs">
+    <slot name="posts" :posts="items">
+      <div v-for="post in items" :key="post.id">
+        <UiPostInner :upload="post" />
+      </div>
     </slot>
   </div>
-  <template v-else>
-    <div class="posts" v-bind="$attrs">
-      <slot name="posts" :posts="items">
-        <div v-for="post in items" :key="post.id">
-          <UiPostInner :upload="post" />
-        </div>
-      </slot>
-    </div>
-    <div v-if="status === 'loading'">
-      <slot name="pending">
-        <span class="center">
-          <UiLoader />
-        </span>
-      </slot>
-    </div>
-    <div v-else-if="status === 'error'" class="center error">
-      <span>{{ error }}</span>
-      <UiButton variant="secondary" type="button" @click="loadMore"
-        >Retry</UiButton
-      >
-    </div>
-    <div v-else-if="status === 'done' && !items.length">
-      <slot name="no-posts">
-        <span class="center">
-          No posts over here.&nbsp;
-          <NuxtLink to="/upload" class="link">Make one</NuxtLink>! 🌎
-        </span>
-      </slot>
-    </div>
-    <div v-else-if="status === 'done' && page > 1">
-      <slot name="no-posts-left">
-        <span class="center">No more posts over here...</span>
-      </slot>
-    </div>
-  </template>
+  <div v-if="status === 'loading'">
+    <slot name="pending">
+      <span class="center">
+        <UiLoader />
+      </span>
+    </slot>
+  </div>
+  <div v-else-if="status === 'error'" class="center error">
+    <span>{{ error }}</span>
+    <UiButton variant="secondary" type="button" @click="loadMore"
+      >Retry</UiButton
+    >
+  </div>
+  <div v-else-if="status === 'done' && !items.length">
+    <slot name="no-posts">
+      <span class="center">
+        No posts over here.&nbsp;
+        <NuxtLink to="/upload" class="link">Make one</NuxtLink>! 🌎
+      </span>
+    </slot>
+  </div>
+  <div v-else-if="status === 'done' && page > 1">
+    <slot name="no-posts-left">
+      <span class="center">No more posts over here...</span>
+    </slot>
+  </div>
   <div ref="sentinel" aria-hidden="true" class="sentinel" />
 </template>
 <style lang="stylus" scoped>

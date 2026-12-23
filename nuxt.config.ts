@@ -86,6 +86,8 @@ export default defineNuxtConfig({
   },
 
   routeRules: {
+    // Search lives on the home page now
+    "/search": { redirect: "/" },
     "/_nuxt/**": {
       security: { rateLimiter: false },
     },

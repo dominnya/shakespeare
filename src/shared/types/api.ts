@@ -68,9 +68,10 @@ export interface SearchQuery {
   page?: number;
   /** Matches the slug or the original file name */
   filename?: string;
-  /** Only uploads by this user (admins only for other users) */
-  username?: string;
-  kind?: MediaKind;
+  /** Only uploads by these users (admins only for other users) */
+  username?: string | string[];
+  /** Only uploads of these kinds */
+  kind?: MediaKind | MediaKind[];
   /** Uploaded at or after this instant (ISO 8601) */
   from?: string;
   /** Uploaded before this instant (ISO 8601) */

@@ -32,6 +32,8 @@ const { open, align = "start" } = defineProps<{
   min-width 100%
   max-height 320px
   overflow-y auto
+  // Wheeling over it never scrolls the page behind, even once at its end
+  overscroll-behavior contain
   padding ss-xs-5
 
   border 1px solid cs-outline

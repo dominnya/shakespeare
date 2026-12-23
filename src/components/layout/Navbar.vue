@@ -2,7 +2,6 @@
 import {
   PhGauge,
   PhHouse,
-  PhMagnifyingGlass,
   PhNut,
   PhPaperPlaneTilt,
 } from "@phosphor-icons/vue/compact";
@@ -27,7 +26,6 @@ const links = computed(() => {
       to: "/upload",
       icon: PhPaperPlaneTilt,
     },
-    { label: "Search", to: "/search", icon: PhMagnifyingGlass },
   ];
   if (isAdmin.value)
     items.push({ label: "Dashboard", to: "/dashboard", icon: PhGauge });

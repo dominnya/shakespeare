@@ -13,6 +13,13 @@ function toInteger(value: unknown, fallback: number): number {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
+/** Values of a parameter given once or repeated (`kind=image&kind=text`). */
+function toList(value: unknown): string[] {
+  return (Array.isArray(value) ? value : [value])
+    .filter((item): item is string => typeof item === "string" && !!item)
+    .slice(0, 20);
+}
+
 function toDate(value: unknown): Date | undefined {
   if (typeof value !== "string" || !value) return undefined;
   const date = new Date(value);
@@ -24,7 +31,8 @@ function toDate(value: unknown): Date | undefined {
  *
  * Newest first. Regular users only ever see their own uploads,
  * administrators see everyone's. `from` (inclusive) and `to` (exclusive)
- * narrow it down to uploads made in between.
+ * narrow it down to uploads made in between; repeated `username` & `kind`
+ * match any of their values.
  */
 export default defineEventHandler(async (event): Promise<UploadItem[]> => {
   const user = await requireUser(event);
@@ -36,14 +44,10 @@ export default defineEventHandler(async (event): Promise<UploadItem[]> => {
     typeof query.filename === "string"
       ? query.filename.trim().slice(0, 100)
       : "";
-  const username =
-    typeof query.username === "string"
-      ? query.username.toLowerCase()
-      : undefined;
-  const kind =
-    typeof query.kind === "string" && query.kind in kinds
-      ? (query.kind as MediaKind)
-      : undefined;
+  const usernames = toList(query.username).map(name => name.toLowerCase());
+  const kindList = toList(query.kind).filter((kind): kind is MediaKind =>
+    Object.hasOwn(kinds, kind),
+  );
   const from = toDate(query.from);
   const to = toDate(query.to);
 
@@ -54,7 +58,7 @@ export default defineEventHandler(async (event): Promise<UploadItem[]> => {
     .offset((page - 1) * quantity);
 
   if (!isAdmin(user)) search = search.where("upload.author_id", "=", user.id);
-  if (username) search = search.where("user.username", "=", username);
+  if (usernames.length) search = search.where("user.username", "in", usernames);
   if (from) search = search.where("upload.created_at", ">=", from);
   if (to) search = search.where("upload.created_at", "<", to);
 
@@ -68,16 +72,21 @@ export default defineEventHandler(async (event): Promise<UploadItem[]> => {
     );
   }
 
-  if (kind === "image" || kind === "video" || kind === "audio")
-    search = search.where("upload.mimetype", "like", `${kind}/%`);
-  else if (kind === "text") search = search.where("upload.type", "=", "TEXT");
-  else if (kind === "other")
+  if (kindList.length)
     search = search.where(eb =>
-      eb.and([
-        eb("upload.type", "=", "FILE"),
-        eb("upload.mimetype", "not like", "video/%"),
-        eb("upload.mimetype", "not like", "audio/%"),
-      ]),
+      eb.or(
+        kindList.map(kind =>
+          kind === "text"
+            ? eb("upload.type", "=", "TEXT")
+            : kind === "other"
+              ? eb.and([
+                  eb("upload.type", "=", "FILE"),
+                  eb("upload.mimetype", "not like", "video/%"),
+                  eb("upload.mimetype", "not like", "audio/%"),
+                ])
+              : eb("upload.mimetype", "like", `${kind}/%`),
+        ),
+      ),
     );
 
   const rows = await search.execute();

@@ -278,6 +278,29 @@ describe("uploads", () => {
     expect(ignored.map(item => item.id)).toContain(newest!.id);
   });
 
+  test("repeated filters match any of their values", async () => {
+    const search = (query: string): Promise<UploadItem[]> =>
+      admin.request(`/api/search?quantity=50&${query}`).then(r => r.json());
+
+    const files = await search("kind=text&kind=other");
+    expect(files.some(item => item.type === "TEXT")).toBe(true);
+    expect(files.some(item => item.type === "FILE")).toBe(true);
+    expect(
+      files.every(
+        item =>
+          item.type === "TEXT" ||
+          (item.type === "FILE" && !/^(video|audio)\//.test(item.mimetype)),
+      ),
+    ).toBe(true);
+
+    const people = await search(
+      `username=${adminUsername}&username=${memberUsername}`,
+    );
+    expect(new Set(people.map(item => item.author.username))).toEqual(
+      new Set([adminUsername, memberUsername]),
+    );
+  });
+
   test("statistics are private to their owner", async () => {
     const range = `from=${new Date(Date.now() - 864e5).toISOString()}&to=${new Date(Date.now() + 864e5).toISOString()}`;
     const own = await admin.request(`/api/views?${range}&tz=Europe/Berlin`);

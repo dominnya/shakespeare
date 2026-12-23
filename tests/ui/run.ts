@@ -278,14 +278,14 @@ for (const [device, viewport] of Object.entries(viewports)) {
     );
     await prompt.dismiss();
 
-    await page.click("#toolbar a[href='/search']");
-    await page.waitForURL(url => url.pathname === "/search");
+    await page.click("#toolbar a[href='/settings']");
+    await page.waitForURL(url => url.pathname === "/settings");
     check(
       await page.$("#toolbar .upload-progress"),
       "upload progress stays in the navbar on other pages",
     );
     check(
-      await titleMatches(page, /^↑ \d+% · Search · Shakespeare$/),
+      await titleMatches(page, /^↑ \d+% · Settings · Shakespeare$/),
       `the tab title keeps counting on other pages: ${await page.title()}`,
     );
     check(
@@ -721,7 +721,9 @@ for (const [device, viewport] of Object.entries(viewports)) {
       "the custom palette survives a reload",
     );
 
-    // Back to the default for the screenshots that follow
+    // Back to the default for the screenshots that follow (once the reloaded
+    // page reacts to clicks)
+    await hydrated(page);
     await page.click(".theme:has-text('Graphite')");
     check(
       (await background()) === defaultBackground,
@@ -735,7 +737,6 @@ for (const [device, viewport] of Object.entries(viewports)) {
 
   for (const path of [
     "/",
-    "/search",
     "/upload",
     "/settings",
     "/settings/sharex",
@@ -1007,35 +1008,82 @@ for (const [device, viewport] of Object.entries(viewports)) {
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   check(copied === page.url(), `copied link ${copied}`);
 
-  // Search with the filter panel open
+  // Search is on the home page: filters are typed or picked as on Discord
   await page.goto("/search");
+  await page.waitForURL(url => url.pathname === "/");
   await page.waitForLoadState("networkidle");
-  await page.fill("input[type=search]", "ui");
-  await page.click("button[aria-label=Filters]");
-  await shoot(page, `${device}-search-filter`);
+  check(
+    !(await page.$("#toolbar a[href='/search']")),
+    "search has no page of its own",
+  );
+  const searchBox = page.locator("[role=combobox]");
+  const suggestions = () =>
+    page.$$eval("[role=option]", options =>
+      options.map(option =>
+        (option.querySelector(".title") ?? option).textContent?.trim(),
+      ),
+    );
+  const chipsShown = () =>
+    page.$$eval(".field .chip", chips =>
+      chips.map(chip => chip.textContent?.replace(/\s+/g, " ").trim()),
+    );
+  // First pages only: full ones go on to load the next by themselves
+  const nextSearch = () =>
+    page
+      .waitForRequest(
+        request =>
+          request.url().includes("/api/search?") &&
+          new URL(request.url()).searchParams.get("page") === "1",
+      )
+      .then(request => new URL(request.url()).searchParams);
 
-  // Dates come from a calendar that opens on today, future days disabled
+  await searchBox.click();
+  check(
+    (await suggestions()).join() ===
+      "From a specific user,Of a specific type,Before a date,After a date,On a date",
+    `focusing the search lists the filters: ${await suggestions()}`,
+  );
+  await shoot(page, `${device}-search-filters`);
+  const panel = await page.locator("[data-dropdown-panel]").boundingBox();
+  await page.mouse.move(panel!.x + panel!.width / 2, panel!.y + 40);
+  await page.mouse.wheel(0, 600);
+  await page.waitForTimeout(300);
+  check(
+    (await page.evaluate(() => window.scrollY)) === 0,
+    "wheeling over the suggestions doesn't scroll the page",
+  );
+
+  // Users are suggested for `from:`, Enter takes the first match
+  let searched = nextSearch();
+  await searchBox.pressSequentially(`from: ${username.slice(0, 3)}`);
+  await page.waitForSelector(`[role=option]:has-text('@${username}')`);
+  await page.keyboard.press("Enter");
+  check(
+    (await searched).get("username") === username,
+    "from: searches a user's uploads",
+  );
+
+  searched = nextSearch();
+  await searchBox.pressSequentially("has: ima");
+  check(
+    (await suggestions()).join() === "Images",
+    "has: suggests the matching types",
+  );
+  await page.keyboard.press("Enter");
+  check((await searched).get("kind") === "image", "has: image searches images");
+
+  // Dates come from a calendar, which the arrow keys reach too
   const today = dayOf(new Date());
-  const calendar = "[role=dialog][aria-label=Calendar]";
-  await page.click("#filter-from");
-  await page.waitForSelector(`${calendar} [data-day]`);
+  const weekAgo = addDays(today, -7);
+  searched = nextSearch();
+  await searchBox.pressSequentially("after: ");
+  await page.waitForSelector("[role=grid]");
+  await page.keyboard.press("ArrowDown");
   check(
     (await page.evaluate(() =>
       document.activeElement?.getAttribute("data-day"),
     )) === today,
-    "the calendar opens with focus on today",
-  );
-  check(
-    (await page.getAttribute(`${calendar} [aria-current=date]`, "data-day")) ===
-      today,
-    "today is marked",
-  );
-  const tomorrow = await page.$(
-    `${calendar} [data-day="${addDays(today, 1)}"]`,
-  );
-  check(
-    !tomorrow || (await tomorrow.getAttribute("aria-disabled")) === "true",
-    "future days can't be picked",
+    "the calendar is entered on today",
   );
   check(
     await page.evaluate(
@@ -1044,67 +1092,79 @@ for (const [device, viewport] of Object.entries(viewports)) {
     `the open calendar doesn't scroll the page sideways on ${device}`,
   );
   await shoot(page, `${device}-search-calendar`);
-
-  await page.keyboard.press("Escape");
-  await page.waitForSelector(calendar, { state: "detached" });
-  check(
-    await page.isVisible(".dropdown.show"),
-    "Escape closes the calendar but not the filters",
-  );
-
-  // Keyboard: a week back, picked with Enter
-  const weekAgo = addDays(today, -7);
-  await page.click("#filter-from");
-  await page.waitForSelector(`${calendar} [data-day]`);
   await page.keyboard.press("ArrowUp");
-  const fromRequest = page.waitForRequest(request =>
-    request.url().includes("/api/search?"),
-  );
   await page.keyboard.press("Enter");
-  const fromQuery = new URL((await fromRequest).url()).searchParams;
   check(
-    fromQuery.get("from") === startOfDay(weekAgo).toISOString(),
-    `searches from the start of the picked day: ${fromQuery.get("from")}`,
+    (await searched).get("from") === startOfDay(weekAgo, 1).toISOString(),
+    "after: searches from the end of the picked day, as on Discord",
+  );
+
+  searched = nextSearch();
+  await searchBox.pressSequentially("ui");
+  await page.keyboard.press("Enter");
+  const all = await searched;
+  check(
+    all.get("filename") === "ui" &&
+      all.get("kind") === "image" &&
+      all.get("username") === username,
+    `the rest of the text searches names, with the filters: ${all}`,
+  );
+  const latest = await page.evaluate(
+    () =>
+      JSON.parse(localStorage.getItem("shakespeare:search-history") ?? "[]")[0],
   );
   check(
-    (await page.textContent("#filter-from .value"))?.trim() ===
-      new Intl.DateTimeFormat("en-US", { dateStyle: "medium" }).format(
-        startOfDay(weekAgo),
+    latest === `from: ${username} has: image after: ${weekAgo} ui`,
+    `Enter saves the search it ran to the history: ${latest}`,
+  );
+  check(
+    (await chipsShown()).length === 3,
+    `filters show as chips: ${await chipsShown()}`,
+  );
+
+  // Backspace takes chips off; has: & from: repeat, matching any of them
+  await searchBox.fill("");
+  await page.keyboard.press("Backspace");
+  searched = nextSearch();
+  await searchBox.pressSequentially("has: ");
+  check(
+    !(await suggestions()).includes("Images"),
+    "types already searched for aren't offered again",
+  );
+  await searchBox.pressSequentially("video ");
+  check(
+    JSON.stringify(await chipsShown()) ===
+      JSON.stringify([`from: ${username}`, "has: image", "has: video"]),
+    `typed filters turn into chips and add up: ${await chipsShown()}`,
+  );
+  check(
+    (await searched).getAll("kind").join() === "image,video",
+    "two has: filters search for either type",
+  );
+
+  // History: searches come back with a click and can be cleared
+  await page.click(".field .clear");
+  await page.waitForSelector(".option .entry");
+  await shoot(page, `${device}-search-history`);
+  searched = nextSearch();
+  await page.click(".option .entry:has-text('ui')");
+  const replayed = await searched;
+  check(
+    replayed.get("filename") === "ui" && replayed.get("kind") === "image",
+    `a history entry searches again: ${replayed}`,
+  );
+  await page.click(".field .clear");
+  await page.click("[aria-label='Clear the search history']");
+  check(!(await page.$(".option .entry")), "the trash clears the history");
+  await page.keyboard.press("Escape");
+  check(
+    await page
+      .waitForSelector("[role=listbox]", { state: "detached", timeout: 2000 })
+      .then(
+        () => true,
+        () => false,
       ),
-    "the picked day shows on the trigger",
-  );
-  check(
-    (await page.textContent(".filter .count"))?.trim() === "1",
-    "a date range counts as one filter",
-  );
-
-  // `To` can't go before `From`; Today ends the range at midnight
-  await page.click("#filter-to");
-  await page.waitForSelector(`${calendar} [data-day]`);
-  check(
-    (await page.getAttribute(
-      `${calendar} [data-day="${addDays(weekAgo, -1)}"]`,
-      "aria-disabled",
-    )) === "true",
-    "days before From can't be picked as To",
-  );
-  const toRequest = page.waitForRequest(request =>
-    request.url().includes("/api/search?"),
-  );
-  await page.click(`${calendar} .action:has-text('Today')`);
-  const toQuery = new URL((await toRequest).url()).searchParams;
-  check(
-    toQuery.get("to") === startOfDay(today, 1).toISOString() &&
-      toQuery.get("from") === fromQuery.get("from"),
-    `the range ends where the last day does: ${toQuery}`,
-  );
-  await shoot(page, `${device}-search-dates`);
-
-  await page.click(".footer button:has-text('Clear')");
-  check(
-    (await page.textContent("#filter-from .value"))?.trim() === "Any date" &&
-      !(await page.$(".filter .count")),
-    "Clear resets the dates",
+    "Escape closes the suggestions",
   );
 
   await context.close();
