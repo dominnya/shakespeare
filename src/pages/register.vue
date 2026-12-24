@@ -125,7 +125,11 @@ async function closeError() {
 </script>
 <template>
   <div id="padding">
-    <img src="/logo/shakespeare.svg" alt="Shakespeare" class="logo" />
+    <img
+      src="/logo/shakespeare-transparent.svg"
+      alt="Shakespeare"
+      class="logo"
+    />
     <p class="intro">
       Welcome! Create the first account to set up this instance.
     </p>
@@ -227,7 +231,7 @@ async function closeError() {
 
 .logo
   display block
-  width 220px
+  width 320px
   max-width 70%
   margin 0 auto ss-lg-20
 

@@ -55,7 +55,11 @@ async function login() {
 </script>
 <template>
   <div id="padding">
-    <img src="/logo/shakespeare.svg" alt="Shakespeare" class="logo" />
+    <img
+      src="/logo/shakespeare-transparent.svg"
+      alt="Shakespeare"
+      class="logo"
+    />
     <UiForm @submit.prevent="login">
       <UiGroup>
         <UiField
@@ -100,7 +104,7 @@ async function login() {
 
 .logo
   display block
-  width 220px
+  width 320px
   max-width 70%
   margin 0 auto ss-xl-35
 
